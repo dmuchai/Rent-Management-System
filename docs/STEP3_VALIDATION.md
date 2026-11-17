@@ -1,4 +1,97 @@
-# Step 3 validation — 13 November 2026
+# Step 3 validation — through 17 November 2026
+
+## 17 November final Step 3 staging completion gate — implementation `2ac1a5c`
+
+This checkpoint supersedes every earlier GO/NO-GO decision in this document.
+The earlier sections are retained as historical evidence. Production remained
+excluded throughout this checkpoint.
+
+- Exact implementation SHA:
+  `2ac1a5c20b6ee17b4d511ff130f08cd4c86a96fc` on
+  `codex/staging-step3-fixes`.
+- Exact immutable candidate: `dpl_5wgtwnEmAFCzXdYxfXyR238169pS`, Ready at
+  `https://landee-staging-newpz0cnm-dmmuchai-1174s-projects.vercel.app` in
+  isolated project `landee-staging`
+  (`prj_LqYUx67llEO5sE2nVrBUsLjynH75`). Vercel Git metadata binds the
+  deployment to the implementation SHA above.
+- The candidate's Vercel target is `production` only inside the isolated
+  staging project. It is not the Landee production project.
+- The mutable `https://landee-staging.vercel.app` alias remains unchanged on
+  `dpl_2MVNEXsVLgdi7FGY8TrgVhJoutoH`. No deployment or alias promotion occurred
+  during this validation.
+- Exact Supabase target: isolated staging project `mcclctunrpyhumubpeyo`.
+  No schema, policy, bucket, or persistent SQL change was made.
+- Browser evidence is under
+  [`tests/evidence/browsers/step3-gates`](../tests/evidence/browsers/step3-gates).
+  Aggregate SHA-256:
+  `bbcc77ad91d360510d5cc3669c0403020e5ed209e5e40b1474e94ff00b05648b`;
+  summary SHA-256:
+  `8d45a79406484ca3545237804b267113b22b0c71624dd234a421c62eca95cc0c`.
+- Sanitized hosted evidence is
+  [`step3-hosted-final-2026-11-17.json`](../tests/evidence/deployment/step3-hosted-final-2026-11-17.json),
+  SHA-256
+  `fdafbab55336bc7f43210bee2533aca1e1e7bc0215ecaa78110e20702ed9fcf3`.
+
+### Exact-candidate verification
+
+| Check | Result |
+|---|---|
+| Browser Gate 1 — Manager A context switch | **PASS** — A → B → A, scoped lists, and refresh retention |
+| Browser Gate 2 — Unit Caretaker A edit | **PASS** — assigned descriptive update persisted; sibling and foreign writes were denied |
+| Seven-role browser matrix | **PASS — 7/7** on the exact immutable candidate |
+| Seven-role hosted identity/authorization matrix | **PASS — 7/7** with exact unit, tenant, and lease scopes |
+| Authority-context failure separation | **PASS** — rejected selected authority is distinct from a generic invalid token |
+| Manager subscription owner context | **PASS** — plan and usage match the selected owner |
+| Existing-account caretaker invitation | **PASS** — authenticated proof required, retry-safe acceptance, one assignment, and exact cleanup |
+| Same-origin private-image proxy | **PASS** — HTTP 200, exact image bytes and type, `private, no-store, max-age=0`, `no-referrer`, `nosniff`, no `Location`, and no exposed Supabase signed URL |
+| Image authorization | **PASS** — Landlord A, Manager A, both assigned caretaker scopes, and Tenant A were allowed; unauthenticated, Landlord B, and Tenant B requests were denied without resource disclosure |
+| Private Storage lifecycle | **PASS** — prepare, signed upload, finalize, replacement, byte-signature rejection, expiry, and zero-orphan checks |
+| Cron boundary | **PASS** — all five unauthenticated scheduled-job requests returned 401 and no job ran |
+| Local compatibility | **PASS** — TypeScript, route entrypoints, diff/syntax checks, and financial-integrity **30/30** on local Node.js 22 |
+| Hosted runtime compatibility | **PASS** — the deployed Node.js 26 candidate completed the browser and hosted proxy/API paths without a confirmed runtime incompatibility |
+| Final cleanup | **PASS** — exact business fields and captured timestamps restored, invitation removed, image reference detached, bucket objects `0`, orphans `0`, denied-probe residue `0` |
+
+The first two hosted attempts passed every functional assertion but correctly
+failed overall when cleanup verification exposed timezone-dependent JavaScript
+`Date` serialization for PostgreSQL `timestamp without time zone` columns.
+The affected fixture timestamps were repaired to their captured values and
+independently verified. Cleanup now snapshots epoch microseconds and rebuilds
+timestamps inside PostgreSQL, avoiding host/session timezone conversion. The
+final complete run exited `0`, and a separate read-only post-run inspection
+confirmed the clean baseline recorded above.
+The permanent read-only residual validator is
+[`validate-staging-residual-state.mjs`](../scripts/validate-staging-residual-state.mjs).
+It confirms two historical accepted caretaker invitations remain at the
+pre-existing fixture baseline and no additional invitation remains.
+
+The deployed application behavior matches commit `600c599`: after property
+authorization, the server creates a 90-second private Storage read internally,
+validates the Storage origin/path and image metadata/signature, and proxies the
+bytes through the authenticated same-origin endpoint. The old hosted assertion
+for a browser-visible HTTP 302 signed URL was obsolete and has been replaced by
+the HTTP 200 proxy contract.
+
+### Readiness classification
+
+| Decision | Verdict | Evidence and boundary |
+|---|---|---|
+| Step 3 staging completion | **GO / COMPLETE** | Required browser gates, seven-role browser and hosted matrices, private Storage proxy lifecycle, default-deny RLS milestone, runtime path, and exact cleanup are demonstrably complete on one immutable candidate. |
+| Staging rollout readiness | **GO for the exact candidate, awaiting separate alias-promotion approval** | The only Vercel action awaiting approval is moving `landee-staging.vercel.app` from `dpl_2MVNEXsVLgdi7FGY8TrgVhJoutoH` to `dpl_5wgtwnEmAFCzXdYxfXyR238169pS`. Preserve Deployment Protection. No Supabase change is awaiting approval. |
+| Production release readiness | **NO-GO** | Production was not queried, changed, deployed, or validated. Provider, entitlement, Realtime, backup/restore, and production-environment controls below remain unresolved. |
+
+### Remaining requirements by environment
+
+| Area | Staging classification | Production classification |
+|---|---|---|
+| Subscription/entitlement | Not a Step 3 staging-rollout blocker while the feature remains deliberately disabled. Selected-owner subscription reads passed. | **Blocker before enabling paid plans:** exercise purchase, renewal, cancellation, expiry, restore, and entitlement synchronization with approved test products/devices. |
+| Realtime | Known disabled capability, not an API/security blocker: the staging publication remains empty and API query invalidation is authoritative. | **Blocker if Realtime is a release requirement:** approve least-privilege publication/RLS behavior and run hosted cross-role payload tests; do not enable all-table publication. |
+| Direct database RLS | **Passed for the current server-mediated architecture:** all seven fresh fixture identities authenticated and direct business-table/membership queries exposed zero rows under default deny. | **Environment-specific blocker:** repeat metadata and authenticated default-deny validation against the production configuration before release; do not infer production safety from staging. |
+| Backup restoration | Not required to promote this isolated Step 3 candidate to the staging alias. | **Operational blocker:** complete and verify an isolated restoration covering data, Auth identities, Storage, policies, triggers, indexes, and application startup. |
+| Payment/provider transports | Not a blocker while provider-backed actions remain disabled and no real delivery/payment is claimed. Local controlled financial/provider tests remain supporting evidence only. | **Blocker before enabling payments or messaging:** approved sandbox credentials, callback/retry/duplicate/reversal evidence, settlement ownership, reconciliation, and notification isolation are required. |
+
+No remaining hosted prerequisite blocks Step 3 staging completion. Promotion of
+the exact candidate is a separate state-changing action and was not performed.
+No production readiness claim should be inferred from the staging GO verdict.
 
 ## Final protected-browser checkpoint — implementation `cc41572`
 
