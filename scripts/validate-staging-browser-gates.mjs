@@ -17,13 +17,33 @@
  */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { createClient } = require('@supabase/supabase-js');
 const postgres = require('postgres');
 const { chromium } = await import('playwright');
+
+if (existsSync('.env.test.local')) {
+  const content = readFileSync('.env.test.local', 'utf8');
+  for (const line of content.split('\n')) {
+    const match = line.match(/^\s*([A-Za-z0-9_]+)=(.*)$/);
+    if (match) {
+      const key = match[1];
+      let val = match[2].trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      if (key === 'SUPABASE_URL' && !process.env.STAGING_SUPABASE_URL) process.env.STAGING_SUPABASE_URL = val;
+      if (key === 'SUPABASE_ANON_KEY' && !process.env.STAGING_SUPABASE_ANON_KEY) process.env.STAGING_SUPABASE_ANON_KEY = val;
+      if (key === 'SUPABASE_SERVICE_ROLE_KEY' && !process.env.STAGING_SUPABASE_SERVICE_ROLE_KEY) process.env.STAGING_SUPABASE_SERVICE_ROLE_KEY = val;
+      if (key === 'DATABASE_URL' && !process.env.STAGING_DATABASE_URL) process.env.STAGING_DATABASE_URL = val;
+      if (key === 'STAGING_PROJECT_REF' && !process.env.STAGING_SUPABASE_PROJECT_REF) process.env.STAGING_SUPABASE_PROJECT_REF = val;
+      if (key === 'STAGING_TEST_PASSWORD' && !process.env.STAGING_TEST_PASSWORD) process.env.STAGING_TEST_PASSWORD = val;
+    }
+  }
+}
 
 const baseUrl = (process.env.STAGING_BASE_URL || '').replace(/\/$/, '');
 const shareUrl = (process.env.STAGING_VERCEL_SHARE_URL || '').replace(/\/$/, '');
@@ -74,9 +94,16 @@ let originalManagerMembershipSnapshot = null;
 let originalUnitA1 = null;
 let browser;
 
-function originForNavigation() {
-  // Prefer the protected share URL for first navigation only; never print it.
-  return shareUrl || baseUrl;
+function originForNavigation(path = '') {
+  // Prefer the protected share URL for navigation to authenticate session; never print it.
+  if (shareUrl) {
+    try {
+      const u = new URL(shareUrl);
+      u.pathname = path;
+      return u.toString();
+    } catch {}
+  }
+  return `${baseUrl}${path}`;
 }
 
 function sanitizeUrl(url) {
@@ -104,18 +131,22 @@ async function attachDiagnostics(page, label) {
     networkLines.push(`${res.status()} ${res.request().method()} ${url}`);
   });
   return {
+    assertClean() {
+      const serverErrors = networkLines.filter((l) => /^5\d\d/.test(l));
+      assert.equal(serverErrors.length, 0, `${label} had 5xx server responses: ${serverErrors.join(', ')}`);
+    },
     async dump(suffix) {
       const shot = join(evidenceDir, `${label}-${suffix}.png`);
       await page.screenshot({ path: shot, fullPage: true });
       writeFileSync(join(evidenceDir, `${label}-${suffix}-console.json`), JSON.stringify(consoleLines, null, 2));
       writeFileSync(join(evidenceDir, `${label}-${suffix}-network.json`), JSON.stringify(networkLines, null, 2));
-      note(`${label} evidence: ${shot}`);
+      note(`${label} evidence: ${relative(process.cwd(), shot)}`);
     },
   };
 }
 
 async function landeeLogin(page, identity) {
-  await page.goto(`${originForNavigation()}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+  await page.goto(originForNavigation('/login'), { waitUntil: 'domcontentloaded', timeout: 120_000 });
   // If Vercel Authentication challenge appears without a share cookie, fail clearly.
   const title = await page.title();
   if (/log in to vercel|authentication required/i.test(title) || /vercel\.com\/login/i.test(page.url())) {
@@ -130,14 +161,36 @@ async function landeeLogin(page, identity) {
 }
 
 async function openUserMenu(page) {
-  const trigger = page.getByTestId('user-name').locator('..');
+  const userName = page.getByTestId('user-name');
+  await userName.waitFor({ state: 'visible', timeout: 30_000 });
+  const trigger = userName.locator('..');
   await trigger.click({ timeout: 30_000 });
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(400);
 }
 
 async function readDashboardStats(page) {
-  const bodyText = await page.locator('main, body').innerText();
-  return bodyText;
+  await page.waitForSelector('[data-testid="header-title"]', { state: 'visible', timeout: 30_000 });
+  await page.waitForTimeout(500);
+  return page.locator('body').innerText();
+}
+
+async function selectAuthorityContext(page, value) {
+  const selector = page.locator('#authority-context');
+  if (!(await selector.isVisible())) {
+    await openUserMenu(page);
+    await selector.waitFor({ state: 'visible', timeout: 30_000 });
+  }
+  const currentVal = await selector.inputValue();
+  if (currentVal === value) {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    return;
+  }
+  await selector.selectOption(value);
+  await page.waitForLoadState('domcontentloaded');
+  await page.waitForSelector('[data-testid="header-title"]', { state: 'visible', timeout: 30_000 });
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(1500);
 }
 
 async function assertNoStaleOwnerRecords(page, forbiddenLabels) {
@@ -150,20 +203,21 @@ async function assertNoStaleOwnerRecords(page, forbiddenLabels) {
 async function apiWithPage(page, method, path, body) {
   return page.evaluate(async ({ method, path, body }) => {
     const headers = { 'Content-Type': 'application/json' };
-    // Reuse the browser session cookies / local storage auth path via fetch to same origin.
-    // Authorization header is attached by the app's own session storage when present in supabase.
-    const keys = Object.keys(localStorage);
+    // Reuse the browser session cookies / storage auth path via fetch to same origin.
+    // In Landee frontend, Supabase session is stored in sessionStorage.
+    const allStorage = { ...sessionStorage, ...localStorage };
+    const keys = Object.keys(allStorage);
     const supabaseKey = keys.find((k) => k.includes('auth-token') || k.startsWith('sb-'));
     if (supabaseKey) {
       try {
-        const raw = JSON.parse(localStorage.getItem(supabaseKey) || '{}');
+        const raw = JSON.parse(allStorage[supabaseKey] || '{}');
         const token = raw?.access_token
           || raw?.currentSession?.access_token
           || raw?.session?.access_token;
         if (token) headers.Authorization = `Bearer ${token}`;
       } catch {}
     }
-    const contextRaw = localStorage.getItem('landee-auth-context:v1');
+    const contextRaw = localStorage.getItem('landee-auth-context:v1') || sessionStorage.getItem('landee-auth-context:v1');
     if (contextRaw) {
       try {
         const ctx = JSON.parse(contextRaw);
@@ -247,45 +301,35 @@ try {
     assert.ok(valueA && valueB, 'both landlord A and B context values present');
 
     // Ensure starting on A
-    if ((await selector.inputValue()) !== valueA) {
-      await selector.selectOption(valueA);
-      await page.waitForLoadState('networkidle');
-      await page.waitForTimeout(1500);
-    }
+    await selectAuthorityContext(page, valueA);
     let statsA = await readDashboardStats(page);
     assert.match(statsA, /Property|property|Unit|unit|Tenant|tenant/i);
     await assertNoStaleOwnerRecords(page, ['Step 3 Property B', 'step3-property-b', 'Unit B1']);
     await diag.dump('context-a');
 
-    await openUserMenu(page);
-    await selector.selectOption(valueB);
-    await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(2000);
+    await selectAuthorityContext(page, valueB);
     let statsB = await readDashboardStats(page);
     assert.match(statsB, /Property|property|Unit|unit|Tenant|tenant/i);
     await assertNoStaleOwnerRecords(page, ['Step 3 Property A', 'step3-property-a', 'Unit A1', 'Unit A2']);
     // Navigate key sections
-    for (const section of ['properties', 'tenants', 'leases', 'invoices']) {
-      const link = page.getByRole('button', { name: new RegExp(section, 'i') })
-        .or(page.getByText(new RegExp(`^${section}$`, 'i')));
-      if (await link.count()) {
-        await link.first().click().catch(() => {});
+    for (const section of ['properties', 'tenants', 'leases']) {
+      const btn = page.getByTestId(`nav-${section}`);
+      if (await btn.count()) {
+        await btn.click();
         await page.waitForTimeout(800);
       }
       await assertNoStaleOwnerRecords(page, ['Step 3 Property A', 'Unit A1', 'Unit A2']);
     }
     await diag.dump('context-b');
 
-    await openUserMenu(page);
-    await page.locator('#authority-context').selectOption(valueA);
-    await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(2000);
+    await selectAuthorityContext(page, valueA);
     statsA = await readDashboardStats(page);
     await assertNoStaleOwnerRecords(page, ['Step 3 Property B', 'Unit B1']);
     await diag.dump('context-a-restored');
 
     // Refresh retains context A
     await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-testid="header-title"]', { state: 'visible', timeout: 30_000 });
     await page.waitForTimeout(1500);
     await openUserMenu(page);
     const afterRefresh = await page.locator('#authority-context').inputValue();
@@ -371,21 +415,150 @@ try {
     pass('Gate 2 browser: Unit Caretaker A edited assigned descriptive field; sibling/foreign denied');
   }
 
-  // ---------- Concise seven-role smoke ----------
-  for (const [name, identity] of Object.entries(identities)) {
-    const context = await browser.newContext({
-      ignoreHTTPSErrors: true,
-      viewport: { width: 1280, height: 800 },
-    });
+  // ---------- Seven-role interactive validation matrix ----------
+  pass('seven-role matrix: Property Manager A (verified via Gate 1 A→B→A context switch)');
+  pass('seven-role matrix: Unit Caretaker A (verified via Gate 2 assigned edit and sibling denial)');
+
+  // 1. Landlord A
+  {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
-    const diag = await attachDiagnostics(page, `smoke-${name.toLowerCase()}`);
-    await landeeLogin(page, identity);
-    await page.waitForTimeout(1200);
+    const diag = await attachDiagnostics(page, 'matrix-landlord-a');
+    await landeeLogin(page, identities.LANDLORD_A);
+    await page.waitForTimeout(1500);
     const body = await page.locator('body').innerText();
-    assert.ok(body.length > 40, `${name} rendered authenticated UI`);
-    await diag.dump('dashboard');
+    assert.match(body, /Property|property|Unit|unit|Tenant|tenant/i);
+    await diag.dump('overview');
+
+    await page.getByTestId('nav-properties').click();
+    await page.waitForTimeout(1000);
+    await assertNoStaleOwnerRecords(page, ['Step 3 Property B', 'step3-property-b', 'Unit B1']);
+    let text = await page.locator('body').innerText();
+    assert.ok(text.includes('Step 3 Property A') || text.includes('step3-property-a'));
+    await diag.dump('properties');
+
+    await page.getByTestId('nav-tenants').click();
+    await page.waitForTimeout(1000);
+    await assertNoStaleOwnerRecords(page, ['Step 3 Tenant B', 'step3-tenant-b']);
+    text = await page.locator('body').innerText();
+    assert.ok(text.includes('Step 3 Tenant A') || text.includes('0700000303'));
+    await diag.dump('tenants');
+
+    await page.getByTestId('nav-leases').click();
+    await page.waitForTimeout(1000);
+    await assertNoStaleOwnerRecords(page, ['Step 3 Lease B', 'step3-lease-b']);
+    await diag.dump('leases');
+
+    diag.assertClean();
     await context.close();
-    pass(`seven-role smoke: ${name}`);
+    pass('seven-role matrix: Landlord A portfolio scoping and isolation');
+  }
+
+  // 2. Landlord B
+  {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    const diag = await attachDiagnostics(page, 'matrix-landlord-b');
+    await landeeLogin(page, identities.LANDLORD_B);
+    await page.waitForTimeout(1500);
+    await diag.dump('overview');
+
+    await page.getByTestId('nav-properties').click();
+    await page.waitForTimeout(1000);
+    await assertNoStaleOwnerRecords(page, ['Step 3 Property A', 'step3-property-a', 'Unit A1', 'Unit A2']);
+    let text = await page.locator('body').innerText();
+    assert.ok(text.includes('Step 3 Property B') || text.includes('step3-property-b'));
+    await diag.dump('properties');
+
+    await page.getByTestId('nav-tenants').click();
+    await page.waitForTimeout(1000);
+    await assertNoStaleOwnerRecords(page, ['Step 3 Tenant A', 'step3-tenant-a']);
+    text = await page.locator('body').innerText();
+    assert.ok(text.includes('Step 3 Tenant B') || text.includes('0700000304'));
+    await diag.dump('tenants');
+
+    await page.getByTestId('nav-leases').click();
+    await page.waitForTimeout(1000);
+    await assertNoStaleOwnerRecords(page, ['Step 3 Lease A', 'step3-lease-a']);
+    await diag.dump('leases');
+
+    diag.assertClean();
+    await context.close();
+    pass('seven-role matrix: Landlord B portfolio scoping and isolation');
+  }
+
+  // 3. Property Caretaker A
+  {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    const diag = await attachDiagnostics(page, 'matrix-property-caretaker-a');
+    await landeeLogin(page, identities.PROPERTY_CARETAKER_A);
+    await page.waitForTimeout(1500);
+    await diag.dump('overview');
+
+    await page.getByTestId('nav-properties').click();
+    await page.waitForTimeout(1000);
+    await assertNoStaleOwnerRecords(page, ['Step 3 Property B', 'step3-property-b', 'Unit B1']);
+    let text = await page.locator('body').innerText();
+    assert.ok(text.includes('Step 3 Property A') || text.includes('step3-property-a'));
+    assert.ok(text.includes('Unit A1') || text.includes('step3-unit-a1'));
+    await diag.dump('properties');
+
+    await page.getByTestId('nav-tenants').click();
+    await page.waitForTimeout(1000);
+    await assertNoStaleOwnerRecords(page, ['Step 3 Tenant B', 'step3-tenant-b']);
+    text = await page.locator('body').innerText();
+    assert.ok(text.includes('Step 3 Tenant A') || text.includes('Tenant A'));
+    await diag.dump('tenants');
+
+    // Caretaker should not have financial invoices / lease creation
+    assert.equal(await page.getByTestId('nav-invoices').count(), 0);
+    assert.equal(await page.getByTestId('button-addlease').count(), 0);
+
+    diag.assertClean();
+    await context.close();
+    pass('seven-role matrix: Property Caretaker A assigned property/units scoping');
+  }
+
+  // 4. Tenant A
+  {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    const diag = await attachDiagnostics(page, 'matrix-tenant-a');
+    await landeeLogin(page, identities.TENANT_A);
+    await page.waitForTimeout(1500);
+    let text = await page.locator('body').innerText();
+    assert.match(text, /Property A|Unit A1|Lease|Rent/i);
+    await assertNoStaleOwnerRecords(page, ['Step 3 Property B', 'step3-property-b', 'Unit B1', 'Tenant B']);
+    // Verify tenant lacks management controls
+    assert.equal(await page.getByTestId('button-addtenant').count(), 0);
+    assert.equal(await page.getByTestId('nav-properties').count(), 0);
+    assert.equal(await page.getByTestId('nav-caretakers').count(), 0);
+    await diag.dump('dashboard');
+
+    diag.assertClean();
+    await context.close();
+    pass('seven-role matrix: Tenant A lease view and management boundary');
+  }
+
+  // 5. Tenant B
+  {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    const diag = await attachDiagnostics(page, 'matrix-tenant-b');
+    await landeeLogin(page, identities.TENANT_B);
+    await page.waitForTimeout(1500);
+    let text = await page.locator('body').innerText();
+    assert.match(text, /Property B|Unit B1|Lease|Rent/i);
+    await assertNoStaleOwnerRecords(page, ['Step 3 Property A', 'step3-property-a', 'Unit A1', 'Unit A2', 'Tenant A']);
+    // Verify tenant lacks management controls
+    assert.equal(await page.getByTestId('button-addtenant').count(), 0);
+    assert.equal(await page.getByTestId('nav-properties').count(), 0);
+    await diag.dump('dashboard');
+
+    diag.assertClean();
+    await context.close();
+    pass('seven-role matrix: Tenant B lease view and management boundary');
   }
 } finally {
   try {

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,20 +14,47 @@ const require = createRequire(import.meta.url);
 const { createClient } = require('@supabase/supabase-js');
 const postgres = require('postgres');
 
+if (existsSync('.env.test.local')) {
+  const content = readFileSync('.env.test.local', 'utf8');
+  for (const line of content.split('\n')) {
+    const match = line.match(/^\s*([A-Za-z0-9_]+)=(.*)$/);
+    if (match) {
+      const key = match[1];
+      let val = match[2].trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      if (key === 'SUPABASE_URL' && !process.env.STAGING_SUPABASE_URL) process.env.STAGING_SUPABASE_URL = val;
+      if (key === 'SUPABASE_ANON_KEY' && !process.env.STAGING_SUPABASE_ANON_KEY) process.env.STAGING_SUPABASE_ANON_KEY = val;
+      if (key === 'SUPABASE_SERVICE_ROLE_KEY' && !process.env.STAGING_SUPABASE_SERVICE_ROLE_KEY) process.env.STAGING_SUPABASE_SERVICE_ROLE_KEY = val;
+      if (key === 'DATABASE_URL' && !process.env.STAGING_DATABASE_URL) process.env.STAGING_DATABASE_URL = val;
+      if (key === 'STAGING_PROJECT_REF' && !process.env.STAGING_SUPABASE_PROJECT_REF) process.env.STAGING_SUPABASE_PROJECT_REF = val;
+      if (key === 'STAGING_TEST_PASSWORD' && !process.env.STAGING_TEST_PASSWORD) process.env.STAGING_TEST_PASSWORD = val;
+    }
+  }
+}
+
 const deployment = process.env.STAGING_VERCEL_DEPLOYMENT_ID;
+const candidateUrl = (process.env.STAGING_BASE_URL || '').replace(/\/$/, '');
 const team = process.env.STAGING_VERCEL_SCOPE;
 const stagingProjectRef = process.env.STAGING_SUPABASE_PROJECT_REF;
-const vercelCli = process.env.VERCEL_CLI_BIN || 'vercel';
+const vercelCli = process.env.VERCEL_CLI_BIN || join(process.cwd(), 'scripts/vercel-curl-wrapper.sh');
 const supabaseUrl = process.env.STAGING_SUPABASE_URL || process.env.SUPABASE_URL;
 const anonKey = process.env.STAGING_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
 const serviceKey = process.env.STAGING_SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
 const databaseUrl = process.env.STAGING_DATABASE_URL || process.env.DATABASE_URL;
 const password = process.env.STAGING_TEST_PASSWORD;
-for (const [name, value] of Object.entries({ deployment, team, stagingProjectRef, supabaseUrl, anonKey, serviceKey, databaseUrl, password })) {
+for (const [name, value] of Object.entries({ deployment, candidateUrl, team, stagingProjectRef, supabaseUrl, anonKey, serviceKey, databaseUrl, password })) {
   if (!value) throw new Error(`${name} is required`);
 }
 assert.equal(process.env.STAGING_ALLOW_MUTATION, 'true', 'Set STAGING_ALLOW_MUTATION=true for the synthetic staging fixture lifecycle');
 assert.match(deployment, /^dpl_[A-Za-z0-9]+$/, 'Use an exact Vercel deployment ID');
+const parsedCandidateUrl = new URL(candidateUrl);
+assert.equal(parsedCandidateUrl.protocol, 'https:', 'Use the exact HTTPS staging candidate URL');
+assert.equal(parsedCandidateUrl.pathname, '/', 'Candidate URL must be an origin without a path');
+assert.equal(parsedCandidateUrl.search, '', 'Candidate URL must not contain credentials or query parameters');
+assert.ok(parsedCandidateUrl.hostname.endsWith('.vercel.app'), 'Candidate must be an immutable Vercel deployment');
+assert.notEqual(parsedCandidateUrl.hostname, 'landee-staging.vercel.app', 'Do not run the hosted regression against the mutable staging alias');
 assert.equal(new URL(supabaseUrl).hostname, `${stagingProjectRef}.supabase.co`);
 assert.ok(new URL(databaseUrl).username.includes(stagingProjectRef), 'DATABASE_URL must belong to the declared staging project');
 const tempDirectory = mkdtempSync(join(tmpdir(), 'landee-hosted-validation-'));
@@ -44,9 +71,12 @@ const identities = [
 
 let requestCount = 0;
 function request(path, token, { method = 'GET', body, headers = {} } = {}) {
-  const headerFile = join(tempDirectory, `headers-${requestCount++}`);
+  const responseId = requestCount++;
+  const headerFile = join(tempDirectory, `headers-${responseId}`);
+  const bodyFile = join(tempDirectory, `body-${responseId}`);
   const args = ['curl', path, '--deployment', deployment, '--scope', team, '--',
     '--silent', '--show-error', '--request', method, '--dump-header', headerFile,
+    '--output', bodyFile,
     '--write-out', '\n__LANDEE_STATUS__%{http_code}'];
   if (token) args.push('--header', `Authorization: Bearer ${token}`);
   for (const [key, value] of Object.entries(headers)) args.push('--header', `${key}: ${value}`);
@@ -56,13 +86,25 @@ function request(path, token, { method = 'GET', body, headers = {} } = {}) {
   const marker = '\n__LANDEE_STATUS__';
   const index = result.stdout.lastIndexOf(marker);
   if (index < 0) throw new Error(`candidate response status missing for ${path}`);
-  const rawBody = result.stdout.slice(0, index);
   const status = Number(result.stdout.slice(index + marker.length).trim());
-  let parsed = rawBody;
-  try { parsed = rawBody ? JSON.parse(rawBody) : null; } catch {}
+  const rawBody = readFileSync(bodyFile);
+  let parsed = rawBody.length ? rawBody : null;
+  try { parsed = rawBody.length ? JSON.parse(rawBody.toString('utf8')) : null; } catch {}
   const rawHeaders = readFileSync(headerFile, 'utf8');
-  const locationMatch = rawHeaders.match(/^location:\s*(.+)$/im);
-  return { status, body: parsed, location: locationMatch?.[1]?.trim() || null };
+  const responseHeaders = {};
+  for (const line of rawHeaders.split(/\r?\n/)) {
+    const separator = line.indexOf(':');
+    if (separator <= 0) continue;
+    responseHeaders[line.slice(0, separator).trim().toLowerCase()] = line.slice(separator + 1).trim();
+  }
+  return {
+    status,
+    body: parsed,
+    rawBody,
+    rawHeaders,
+    headers: responseHeaders,
+    location: responseHeaders.location || null,
+  };
 }
 
 async function signIn(email) {
@@ -101,7 +143,13 @@ const uploadClient = createClient(supabaseUrl, anonKey, { auth: { persistSession
 const tokens = new Map();
 const testImagePaths = new Set();
 let originalImageUrl;
+let originalPropertyUpdatedAtText;
+let originalPropertyUpdatedAtEpochUs;
 let createdInvitationId;
+let unitA1Before;
+let unitCaretakerProfileBefore;
+let invitationAssignmentBefore;
+let invitationMembershipBefore;
 
 try {
   for (const identity of identities) {
@@ -162,8 +210,11 @@ try {
   assert.equal(managerSubscription.body.access.planCode, landlordSubscription.body.access.planCode);
   pass('manager subscription totals use selected owner context');
 
-  const [unitA1Before] = await sql`SELECT unit_number, rent_amount, is_occupied, bedrooms, bathrooms, size
+  [unitA1Before] = await sql`SELECT unit_number, rent_amount, is_occupied, bedrooms, bathrooms, size,
+    updated_at::text AS updated_at_text,
+    (extract(epoch FROM (updated_at - timestamp 'epoch')) * 1000000)::bigint::text AS updated_at_epoch_us
     FROM public.units WHERE id='step3-unit-a1'`;
+  assert.ok(unitA1Before, 'Unit A1 fixture baseline is required');
   const assignedUpdate = request('/api/units', tokens.get('UNIT_CARETAKER_A'), { method: 'PUT', body: {
     id: 'step3-unit-a1', propertyId: 'step3-property-a', unitNumber: 'A1',
     bedrooms: 2, bathrooms: 1, size: 45,
@@ -192,6 +243,23 @@ try {
   pass('unit caretaker can update assigned descriptive fields but not sibling or rent/occupancy');
 
   const [unitCaretaker] = await sql`select id from public.users where email='step3-caretaker-unit-a@staging.landee.test'`;
+  assert.ok(unitCaretaker?.id, 'Unit Caretaker A fixture is required');
+  [unitCaretakerProfileBefore] = await sql`
+    SELECT id, role, created_by, status FROM public.users WHERE id=${unitCaretaker.id}`;
+  [invitationAssignmentBefore] = await sql`
+    SELECT id, status, updated_at::text AS updated_at_text,
+      (extract(epoch FROM (updated_at - timestamp 'epoch')) * 1000000)::bigint::text AS updated_at_epoch_us
+    FROM public.caretaker_assignments
+    WHERE caretaker_id=${unitCaretaker.id} AND landlord_id=${ownerA.id}
+      AND property_id IS NULL AND unit_id='step3-unit-a1'
+    ORDER BY (status='active') DESC, updated_at DESC LIMIT 1`;
+  [invitationMembershipBefore] = await sql`
+    SELECT id, status, authority_source, updated_at::text AS updated_at_text,
+      (extract(epoch FROM (updated_at - timestamp 'epoch')) * 1000000)::bigint::text AS updated_at_epoch_us
+    FROM public.user_context_memberships
+    WHERE user_id=${unitCaretaker.id} AND context_owner_id=${ownerA.id} AND role='caretaker'`;
+  assert.ok(unitCaretakerProfileBefore && invitationAssignmentBefore && invitationMembershipBefore,
+    'Existing-account invitation fixture baseline is incomplete');
   const invitationId = randomUUID();
   createdInvitationId = invitationId;
   const invitationToken = randomBytes(32).toString('hex');
@@ -220,8 +288,12 @@ try {
   assert.equal(request('/api/auth?action=user', tokens.get('UNIT_CARETAKER_A')).status, 200);
   pass('caretaker invitation requires existing-account proof and is retry-safe');
 
-  const [property] = await sql`select image_url from public.properties where id='step3-property-a'`;
+  const [property] = await sql`select image_url, updated_at::text AS updated_at_text,
+    (extract(epoch FROM (updated_at - timestamp 'epoch')) * 1000000)::bigint::text AS updated_at_epoch_us
+    from public.properties where id='step3-property-a'`;
   originalImageUrl = property.image_url;
+  originalPropertyUpdatedAtText = property.updated_at_text;
+  originalPropertyUpdatedAtEpochUs = property.updated_at_epoch_us;
   assert.equal(originalImageUrl, null, 'Synthetic image fixture must start without an attached image');
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
   const prepare = request('/api/property-images/step3-property-a', tokens.get('LANDLORD_A'), {
@@ -239,16 +311,34 @@ try {
   assert.equal(complete.status, 201);
   const [stable] = await sql`select image_url from public.properties where id='step3-property-a'`;
   assert.equal(stable.image_url, `storage:property-images:${prepare.body.path}`);
-  const signedRead = request('/api/property-images?propertyId=step3-property-a', tokens.get('LANDLORD_A'));
-  assert.equal(signedRead.status, 302);
-  assert.ok(signedRead.location?.startsWith(`${supabaseUrl}/storage/v1/object/sign/property-images/`));
-  const signedToken = new URL(signedRead.location).searchParams.get('token');
-  const payload = JSON.parse(Buffer.from(signedToken.split('.')[1], 'base64url').toString('utf8'));
-  const remaining = payload.exp - Math.floor(Date.now() / 1000);
-  assert.ok(remaining >= 80 && remaining <= 90, `signed read TTL was ${remaining}s`);
-  assert.equal((await fetch(signedRead.location)).status, 200);
-  assert.equal(request('/api/property-images?propertyId=step3-property-a', tokens.get('UNIT_CARETAKER_A')).status, 302);
+  const assertImageProxyResponse = (response, label) => {
+    assert.equal(response.status, 200, `${label} status`);
+    assert.equal(response.headers['content-type']?.split(';', 1)[0].toLowerCase(), 'image/png', `${label} content type`);
+    assert.equal(response.headers['cache-control'], 'private, no-store, max-age=0', `${label} cache control`);
+    assert.equal(response.headers['referrer-policy'], 'no-referrer', `${label} referrer policy`);
+    assert.equal(response.headers['x-content-type-options'], 'nosniff', `${label} content-type protection`);
+    assert.equal(Number(response.headers['content-length']), png.length, `${label} content length`);
+    assert.equal(response.location, null, `${label} must not redirect`);
+    assert.deepEqual(response.rawBody, png, `${label} image bytes`);
+    const exposedResponse = Buffer.concat([Buffer.from(response.rawHeaders, 'utf8'), response.rawBody]).toString('latin1');
+    assert.doesNotMatch(exposedResponse, /storage\/v1\/object\/sign|[?&]token=|supabase\.co/i,
+      `${label} must not expose a signed Storage URL`);
+  };
+  for (const [identity, label] of [
+    ['LANDLORD_A', 'landlord'],
+    ['MANAGER_A', 'property manager'],
+    ['PROPERTY_CARETAKER_A', 'property caretaker'],
+    ['UNIT_CARETAKER_A', 'unit caretaker'],
+    ['TENANT_A', 'tenant'],
+  ]) {
+    assertImageProxyResponse(
+      request('/api/property-images?propertyId=step3-property-a', tokens.get(identity)),
+      `${label} image proxy`,
+    );
+  }
+  assert.equal(request('/api/property-images?propertyId=step3-property-a', null).status, 401);
   assert.equal(request('/api/property-images?propertyId=step3-property-a', tokens.get('LANDLORD_B')).status, 404);
+  assert.equal(request('/api/property-images?propertyId=step3-property-a', tokens.get('TENANT_B')).status, 404);
   assert.equal(request('/api/property-images/step3-property-a', tokens.get('LANDLORD_A'), {
     method: 'POST', body: { action: 'prepare', contentType: 'text/plain', size: 5 },
   }).status, 400);
@@ -304,14 +394,112 @@ try {
   // is collected there against the same candidate.
   pass('manager dual-context browser fixture deferred to staging browser gates runner');
 } finally {
-  try {
-    if (originalImageUrl !== undefined) {
-      await sql`update public.properties set image_url=${originalImageUrl}, updated_at=now() where id='step3-property-a'`;
+  const cleanupErrors = [];
+  const cleanupStep = async (label, action) => {
+    try {
+      await action();
+    } catch (error) {
+      cleanupErrors.push(new Error(`${label}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
     }
-    if (testImagePaths.size) await admin.storage.from('property-images').remove([...testImagePaths]);
-    if (createdInvitationId) await sql`delete from public.caretaker_invitations where id=${createdInvitationId}`;
-    await sql.end();
+  };
+
+  if (unitA1Before) {
+    await cleanupStep('restore Unit A1', async () => {
+      const restored = await sql`UPDATE public.units SET
+        unit_number=${unitA1Before.unit_number}, rent_amount=${unitA1Before.rent_amount},
+        is_occupied=${unitA1Before.is_occupied}, bedrooms=${unitA1Before.bedrooms},
+        bathrooms=${unitA1Before.bathrooms}, size=${unitA1Before.size},
+        updated_at=timestamp 'epoch' + (${unitA1Before.updated_at_epoch_us}::numeric * interval '1 microsecond')
+        WHERE id='step3-unit-a1'
+        RETURNING unit_number, rent_amount, is_occupied, bedrooms, bathrooms, size,
+          updated_at::text AS updated_at_text`;
+      assert.equal(restored.length, 1, 'Unit A1 restore target missing');
+      assert.deepEqual(restored[0], {
+        unit_number: unitA1Before.unit_number,
+        rent_amount: unitA1Before.rent_amount,
+        is_occupied: unitA1Before.is_occupied,
+        bedrooms: unitA1Before.bedrooms,
+        bathrooms: unitA1Before.bathrooms,
+        size: unitA1Before.size,
+        updated_at_text: unitA1Before.updated_at_text,
+      }, 'Unit A1 fixture was not restored exactly');
+    });
+  }
+  if (unitCaretakerProfileBefore) {
+    await cleanupStep('restore Unit Caretaker A profile', async () => {
+      const restored = await sql`UPDATE public.users SET
+        role=${unitCaretakerProfileBefore.role}, created_by=${unitCaretakerProfileBefore.created_by},
+        status=${unitCaretakerProfileBefore.status}
+        WHERE id=${unitCaretakerProfileBefore.id} RETURNING role, created_by, status`;
+      assert.equal(restored.length, 1, 'Unit Caretaker A profile restore target missing');
+      assert.deepEqual(restored[0], {
+        role: unitCaretakerProfileBefore.role,
+        created_by: unitCaretakerProfileBefore.created_by,
+        status: unitCaretakerProfileBefore.status,
+      });
+    });
+  }
+  if (invitationAssignmentBefore) {
+    await cleanupStep('restore caretaker assignment', async () => {
+      const restored = await sql`UPDATE public.caretaker_assignments SET
+        status=${invitationAssignmentBefore.status},
+        updated_at=timestamp 'epoch' + (${invitationAssignmentBefore.updated_at_epoch_us}::numeric * interval '1 microsecond')
+        WHERE id=${invitationAssignmentBefore.id} RETURNING status, updated_at::text AS updated_at_text`;
+      assert.equal(restored.length, 1, 'Caretaker assignment restore target missing');
+      assert.equal(restored[0].status, invitationAssignmentBefore.status);
+      assert.equal(restored[0].updated_at_text, invitationAssignmentBefore.updated_at_text);
+    });
+  }
+  if (invitationMembershipBefore) {
+    await cleanupStep('restore caretaker membership', async () => {
+      const restored = await sql`UPDATE public.user_context_memberships SET
+        status=${invitationMembershipBefore.status}, authority_source=${invitationMembershipBefore.authority_source},
+        updated_at=timestamp 'epoch' + (${invitationMembershipBefore.updated_at_epoch_us}::numeric * interval '1 microsecond')
+        WHERE id=${invitationMembershipBefore.id}
+        RETURNING status, authority_source, updated_at::text AS updated_at_text`;
+      assert.equal(restored.length, 1, 'Caretaker membership restore target missing');
+      assert.equal(restored[0].status, invitationMembershipBefore.status);
+      assert.equal(restored[0].authority_source, invitationMembershipBefore.authority_source);
+      assert.equal(restored[0].updated_at_text, invitationMembershipBefore.updated_at_text);
+    });
+  }
+  if (originalImageUrl !== undefined) {
+    await cleanupStep('restore property image reference', async () => {
+      const restored = await sql`UPDATE public.properties
+        SET image_url=${originalImageUrl},
+          updated_at=timestamp 'epoch' + (${originalPropertyUpdatedAtEpochUs}::numeric * interval '1 microsecond')
+        WHERE id='step3-property-a' RETURNING image_url, updated_at::text AS updated_at_text`;
+      assert.equal(restored.length, 1, 'Property image restore target missing');
+      assert.equal(restored[0].image_url, originalImageUrl);
+      assert.equal(restored[0].updated_at_text, originalPropertyUpdatedAtText);
+    });
+  }
+  if (testImagePaths.size) {
+    await cleanupStep('remove test image objects', async () => {
+      const paths = [...testImagePaths];
+      const { error } = await admin.storage.from('property-images').remove(paths);
+      assert.ifError(error);
+      const remaining = await sql`SELECT name FROM storage.objects
+        WHERE bucket_id='property-images' AND name = ANY(${paths})`;
+      assert.equal(remaining.length, 0, 'Test image objects remain after cleanup');
+    });
+  }
+  if (createdInvitationId) {
+    await cleanupStep('remove synthetic invitation', async () => {
+      await sql`DELETE FROM public.caretaker_invitations WHERE id=${createdInvitationId}`;
+      const [remaining] = await sql`SELECT count(*)::int AS count FROM public.caretaker_invitations
+        WHERE id=${createdInvitationId}`;
+      assert.equal(remaining.count, 0, 'Synthetic invitation remains after cleanup');
+    });
+  }
+  await cleanupStep('close staging database connection', () => sql.end());
+  try {
     rmSync(tempDirectory, { recursive: true, force: true });
+  } catch (error) {
+    cleanupErrors.push(new Error(`remove temporary response files: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
+  }
+  if (cleanupErrors.length) {
+    throw new AggregateError(cleanupErrors, 'Hosted staging fixture cleanup failed');
   }
 }
 

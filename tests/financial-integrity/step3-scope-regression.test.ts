@@ -173,6 +173,7 @@ test('private property images are fetched through authenticated browser requests
   const tenantDashboard = await readFile('client/src/pages/dashboard/tenant.tsx', 'utf8');
   const vercelImageRoute = await readFile('api/property-images/index.ts', 'utf8');
   const expressImageRoute = await readFile('server/routes/property-images.ts', 'utf8');
+  const hostedHarness = await readFile('scripts/validate-staging-hosted.mjs', 'utf8');
 
   assert.match(hook, /apiRequest\("GET", source\)/);
   assert.match(hook, /URL\.createObjectURL\(blob\)/);
@@ -184,6 +185,15 @@ test('private property images are fetched through authenticated browser requests
     assert.match(route, /isValidPropertyImageSignature/);
     assert.doesNotMatch(route, /res\.redirect\(302, data\.signedUrl\)/);
   }
+  assert.match(hostedHarness, /assert\.equal\(response\.status, 200/);
+  assert.match(hostedHarness, /response\.headers\['content-type'\]/);
+  assert.match(hostedHarness, /response\.headers\['cache-control'\]/);
+  assert.match(hostedHarness, /response\.headers\['referrer-policy'\]/);
+  assert.match(hostedHarness, /response\.headers\['x-content-type-options'\]/);
+  assert.match(hostedHarness, /assert\.equal\(response\.location, null/);
+  assert.match(hostedHarness, /must not expose a signed Storage URL/);
+  assert.doesNotMatch(hostedHarness, /signedRead\.status, 302/);
+  assert.match(hostedHarness, /throw new AggregateError\(cleanupErrors, 'Hosted staging fixture cleanup failed'\)/);
 });
 
 test('manager invoice reads use the selected portfolio owner', async () => {
