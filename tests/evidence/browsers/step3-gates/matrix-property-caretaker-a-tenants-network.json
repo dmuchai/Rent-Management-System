@@ -1,0 +1,11 @@
+[
+  "200 POST https://landee-staging-newpz0cnm-dmmuchai-1174s-projects.vercel.app/api/auth?action=login",
+  "200 GET https://landee-staging-newpz0cnm-dmmuchai-1174s-projects.vercel.app/api/auth?action=user",
+  "200 GET https://landee-staging-newpz0cnm-dmmuchai-1174s-projects.vercel.app/api/maintenance-requests",
+  "200 GET https://landee-staging-newpz0cnm-dmmuchai-1174s-projects.vercel.app/api/caretakers/properties",
+  "200 GET https://landee-staging-newpz0cnm-dmmuchai-1174s-projects.vercel.app/api/leases",
+  "200 GET https://landee-staging-newpz0cnm-dmmuchai-1174s-projects.vercel.app/api/tenants",
+  "200 GET https://landee-staging-newpz0cnm-dmmuchai-1174s-projects.vercel.app/api/auth-contexts",
+  "200 GET https://landee-staging-newpz0cnm-dmmuchai-1174s-projects.vercel.app/api/units",
+  "200 GET https://landee-staging-newpz0cnm-dmmuchai-1174s-projects.vercel.app/api/payments"
+]

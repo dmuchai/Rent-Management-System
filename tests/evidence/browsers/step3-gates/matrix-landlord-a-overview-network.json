@@ -1,0 +1,5 @@
+[
+  "200 POST https://landee-staging-newpz0cnm-dmmuchai-1174s-projects.vercel.app/api/auth?action=login",
+  "200 GET https://landee-staging-newpz0cnm-dmmuchai-1174s-projects.vercel.app/api/auth?action=user",
+  "200 GET https://landee-staging-newpz0cnm-dmmuchai-1174s-projects.vercel.app/api/caretakers"
+]

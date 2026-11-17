@@ -1,0 +1,55 @@
+{
+  "recordedAt": "2026-11-17T21:15:04+03:00",
+  "environment": "isolated staging",
+  "vercelProject": "landee-staging",
+  "vercelProjectId": "prj_LqYUx67llEO5sE2nVrBUsLjynH75",
+  "deploymentId": "dpl_5wgtwnEmAFCzXdYxfXyR238169pS",
+  "deploymentUrl": "https://landee-staging-newpz0cnm-dmmuchai-1174s-projects.vercel.app",
+  "implementationSha": "2ac1a5c20b6ee17b4d511ff130f08cd4c86a96fc",
+  "supabaseProjectRef": "mcclctunrpyhumubpeyo",
+  "finalExitCode": 0,
+  "checks": {
+    "hostedIdentityAndAuthorizationMatrix": "PASS 7/7",
+    "authorityContextFailureSeparation": "PASS",
+    "managerSubscriptionOwnerContext": "PASS",
+    "unitCaretakerAssignedAndSiblingBoundaries": "PASS",
+    "existingAccountInvitationProofAndRetrySafety": "PASS",
+    "privateImagePrepareUploadFinalizeProxyReplaceExpiryAndRejection": "PASS",
+    "imageProxyHttp200AndExactBytes": "PASS",
+    "imageProxySecurityHeaders": "PASS",
+    "noLocationOrSignedStorageUrlExposure": "PASS",
+    "imageReadAuthenticationAndAuthorization": "PASS",
+    "scheduledJobUnauthenticatedBoundary": "PASS",
+    "failClosedCleanup": "PASS",
+    "independentPostRunResidualCheck": "PASS"
+  },
+  "localVerification": {
+    "financialIntegrity": "PASS 30/30",
+    "typeCheck": "PASS",
+    "routeEntrypoints": "PASS"
+  },
+  "postRunState": {
+    "activeFixtureIdentities": 7,
+    "managerActiveMemberships": 1,
+    "unitCaretakerActiveAssignments": 1,
+    "unitCaretakerActiveMemberships": 1,
+    "propertyImageReferenceRestored": true,
+    "propertyImageBucketObjects": 0,
+    "orphanedPropertyImageObjects": 0,
+    "pendingSyntheticInvitations": 0,
+    "historicalAcceptedInvitations": 2,
+    "deniedProbeResidue": 0,
+    "unitA1CoreBaselineRestored": true,
+    "capturedFixtureTimestampsRestoredExactly": true
+  },
+  "cleanupHardening": {
+    "status": "PASS",
+    "note": "Two earlier functional-pass attempts failed overall because cleanup verification exposed timezone-dependent JavaScript Date serialization. Fixture timestamps were repaired and independently verified. The final runner restores timestamp-without-time-zone values from captured epoch microseconds and passed cleanup."
+  },
+  "safety": {
+    "productionTouched": false,
+    "schemaChanged": false,
+    "deploymentCreatedOrPromoted": false,
+    "credentialsPrintedOrCommitted": false
+  }
+}

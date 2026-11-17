@@ -1,0 +1,150 @@
+{
+  "baseUrl": "https://landee-staging-newpz0cnm-dmmuchai-1174s-projects.vercel.app/",
+  "findings": [
+    {
+      "status": "INFO",
+      "label": "Manager A active memberships before run: 1"
+    },
+    {
+      "status": "INFO",
+      "label": "Created Manager A → Landlord B membership f4de885c-3b85-4710-a9c6-a918f93ff1e1"
+    },
+    {
+      "status": "INFO",
+      "label": "manager-switch evidence: tests/evidence/browsers/step3-gates/manager-switch-initial-a.png"
+    },
+    {
+      "status": "INFO",
+      "label": "manager-switch evidence: tests/evidence/browsers/step3-gates/manager-switch-context-a.png"
+    },
+    {
+      "status": "INFO",
+      "label": "manager-switch evidence: tests/evidence/browsers/step3-gates/manager-switch-context-b.png"
+    },
+    {
+      "status": "INFO",
+      "label": "manager-switch evidence: tests/evidence/browsers/step3-gates/manager-switch-context-a-restored.png"
+    },
+    {
+      "status": "INFO",
+      "label": "manager-switch evidence: tests/evidence/browsers/step3-gates/manager-switch-after-refresh-a.png"
+    },
+    {
+      "status": "PASS",
+      "label": "Gate 1 browser: Manager A switched A → B → A with scoped lists and refresh retention"
+    },
+    {
+      "status": "INFO",
+      "label": "caretaker-edit evidence: tests/evidence/browsers/step3-gates/caretaker-edit-after-save.png"
+    },
+    {
+      "status": "INFO",
+      "label": "caretaker-edit evidence: tests/evidence/browsers/step3-gates/caretaker-edit-after-refresh.png"
+    },
+    {
+      "status": "INFO",
+      "label": "Gate 2 supplement: browser-origin unauthorized sibling PUT returned 403; sibling data unchanged"
+    },
+    {
+      "status": "INFO",
+      "label": "Gate 2 supplement: browser-origin unauthorized foreign PUT returned 403"
+    },
+    {
+      "status": "PASS",
+      "label": "Gate 2 browser: Unit Caretaker A edited assigned descriptive field; sibling/foreign denied"
+    },
+    {
+      "status": "PASS",
+      "label": "seven-role matrix: Property Manager A (verified via Gate 1 A→B→A context switch)"
+    },
+    {
+      "status": "PASS",
+      "label": "seven-role matrix: Unit Caretaker A (verified via Gate 2 assigned edit and sibling denial)"
+    },
+    {
+      "status": "INFO",
+      "label": "matrix-landlord-a evidence: tests/evidence/browsers/step3-gates/matrix-landlord-a-overview.png"
+    },
+    {
+      "status": "INFO",
+      "label": "matrix-landlord-a evidence: tests/evidence/browsers/step3-gates/matrix-landlord-a-properties.png"
+    },
+    {
+      "status": "INFO",
+      "label": "matrix-landlord-a evidence: tests/evidence/browsers/step3-gates/matrix-landlord-a-tenants.png"
+    },
+    {
+      "status": "INFO",
+      "label": "matrix-landlord-a evidence: tests/evidence/browsers/step3-gates/matrix-landlord-a-leases.png"
+    },
+    {
+      "status": "PASS",
+      "label": "seven-role matrix: Landlord A portfolio scoping and isolation"
+    },
+    {
+      "status": "INFO",
+      "label": "matrix-landlord-b evidence: tests/evidence/browsers/step3-gates/matrix-landlord-b-overview.png"
+    },
+    {
+      "status": "INFO",
+      "label": "matrix-landlord-b evidence: tests/evidence/browsers/step3-gates/matrix-landlord-b-properties.png"
+    },
+    {
+      "status": "INFO",
+      "label": "matrix-landlord-b evidence: tests/evidence/browsers/step3-gates/matrix-landlord-b-tenants.png"
+    },
+    {
+      "status": "INFO",
+      "label": "matrix-landlord-b evidence: tests/evidence/browsers/step3-gates/matrix-landlord-b-leases.png"
+    },
+    {
+      "status": "PASS",
+      "label": "seven-role matrix: Landlord B portfolio scoping and isolation"
+    },
+    {
+      "status": "INFO",
+      "label": "matrix-property-caretaker-a evidence: tests/evidence/browsers/step3-gates/matrix-property-caretaker-a-overview.png"
+    },
+    {
+      "status": "INFO",
+      "label": "matrix-property-caretaker-a evidence: tests/evidence/browsers/step3-gates/matrix-property-caretaker-a-properties.png"
+    },
+    {
+      "status": "INFO",
+      "label": "matrix-property-caretaker-a evidence: tests/evidence/browsers/step3-gates/matrix-property-caretaker-a-tenants.png"
+    },
+    {
+      "status": "PASS",
+      "label": "seven-role matrix: Property Caretaker A assigned property/units scoping"
+    },
+    {
+      "status": "INFO",
+      "label": "matrix-tenant-a evidence: tests/evidence/browsers/step3-gates/matrix-tenant-a-dashboard.png"
+    },
+    {
+      "status": "PASS",
+      "label": "seven-role matrix: Tenant A lease view and management boundary"
+    },
+    {
+      "status": "INFO",
+      "label": "matrix-tenant-b evidence: tests/evidence/browsers/step3-gates/matrix-tenant-b-dashboard.png"
+    },
+    {
+      "status": "PASS",
+      "label": "seven-role matrix: Tenant B lease view and management boundary"
+    },
+    {
+      "status": "INFO",
+      "label": "Removed created Manager A membership f4de885c-3b85-4710-a9c6-a918f93ff1e1"
+    },
+    {
+      "status": "INFO",
+      "label": "Restored step3-unit-a1 descriptive and financial fields"
+    },
+    {
+      "status": "PASS",
+      "label": "cleanup: Manager A active memberships restored to 1"
+    }
+  ],
+  "createdManagerMembershipId": true
+}
