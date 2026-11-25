@@ -43,8 +43,8 @@ BEGIN
     RAISE EXCEPTION 'Core RLS baseline drift: a protected table is missing RLS';
   END IF;
   -- RLS does not protect TRUNCATE. The current authenticated grants include
-  -- TRUNCATE, REFERENCES and TRIGGER on all 11 tables; server credentials do
-  -- not use these grants through the browser role.
+  -- TRUNCATE, REFERENCES, TRIGGER and MAINTAIN on all 11 tables; server
+  -- credentials do not use these grants through the browser role.
   SELECT count(*) INTO grant_count
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relname = ANY(expected_tables)
@@ -54,7 +54,8 @@ BEGIN
     AND has_table_privilege('authenticated', c.oid, 'DELETE')
     AND has_table_privilege('authenticated', c.oid, 'TRUNCATE')
     AND has_table_privilege('authenticated', c.oid, 'REFERENCES')
-    AND has_table_privilege('authenticated', c.oid, 'TRIGGER');
+    AND has_table_privilege('authenticated', c.oid, 'TRIGGER')
+    AND has_table_privilege('authenticated', c.oid, 'MAINTAIN');
   IF grant_count <> array_length(expected_tables, 1) THEN
     RAISE EXCEPTION 'Core RLS baseline drift: authenticated grants differ from the reviewed state';
   END IF;
@@ -80,7 +81,7 @@ DROP POLICY maintenance_requests_authenticated_all ON public.maintenance_request
 DROP POLICY caretaker_assignments_authenticated_all ON public.caretaker_assignments;
 DROP POLICY caretaker_invitations_authenticated_all ON public.caretaker_invitations;
 
-REVOKE TRUNCATE, REFERENCES, TRIGGER ON TABLE
+REVOKE TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON TABLE
   public.users, public.properties, public.units, public.tenants,
   public.leases, public.payments, public.invoices, public.documents,
   public.maintenance_requests, public.caretaker_assignments,
@@ -115,7 +116,8 @@ BEGIN
       AND (NOT c.relrowsecurity
         OR has_table_privilege('authenticated', c.oid, 'TRUNCATE')
         OR has_table_privilege('authenticated', c.oid, 'REFERENCES')
-        OR has_table_privilege('authenticated', c.oid, 'TRIGGER'))
+        OR has_table_privilege('authenticated', c.oid, 'TRIGGER')
+        OR has_table_privilege('authenticated', c.oid, 'MAINTAIN'))
   ) THEN
     RAISE EXCEPTION 'A protected table still has unsafe authenticated grants or missing RLS';
   END IF;

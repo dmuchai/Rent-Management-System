@@ -59,14 +59,19 @@ BEGIN
      ) THEN
     RAISE EXCEPTION 'Storage bucket, owner, or legacy image-link baseline drift';
   END IF;
-  IF to_regprocedure('public.landee_storage_can_upload_property_image_v1()') IS NOT NULL THEN
-    RAISE EXCEPTION 'Storage upload-role helper already exists';
+  IF to_regnamespace('landee_internal') IS NOT NULL THEN
+    RAISE EXCEPTION 'Private helper schema already exists; inspect before applying';
   END IF;
 END $$;
 
 -- A SECURITY DEFINER lookup is required because public.users becomes
 -- default-deny for direct authenticated reads in the preceding migration.
-CREATE FUNCTION public.landee_storage_can_upload_property_image_v1()
+-- Keep it outside the exposed public schema; authenticated gets only USAGE
+-- on this dedicated schema and EXECUTE on the one boolean helper.
+CREATE SCHEMA landee_internal;
+REVOKE ALL ON SCHEMA landee_internal FROM PUBLIC;
+GRANT USAGE ON SCHEMA landee_internal TO authenticated;
+CREATE FUNCTION landee_internal.can_upload_property_image_v1()
 RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
@@ -77,15 +82,15 @@ AS $$
       AND u.status = 'active'
   );
 $$;
-REVOKE ALL ON FUNCTION public.landee_storage_can_upload_property_image_v1() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.landee_storage_can_upload_property_image_v1() TO authenticated;
+REVOKE ALL ON FUNCTION landee_internal.can_upload_property_image_v1() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION landee_internal.can_upload_property_image_v1() TO authenticated;
 
 ALTER POLICY "Authenticated users can upload property images"
 ON storage.objects
 WITH CHECK (
   bucket_id = 'property-images'
   AND owner_id = (SELECT auth.uid())::text
-  AND (SELECT public.landee_storage_can_upload_property_image_v1())
+  AND (SELECT landee_internal.can_upload_property_image_v1())
 );
 
 ALTER POLICY "Users can update their property images"
@@ -103,6 +108,12 @@ BEGIN
                  WHERE id = 'property-images' AND public = true)
      OR (SELECT count(*) FROM pg_policies
          WHERE schemaname = 'storage' AND tablename = 'objects') <> 4
+     OR has_schema_privilege('anon', 'landee_internal', 'USAGE')
+     OR has_function_privilege('anon',
+          'landee_internal.can_upload_property_image_v1()', 'EXECUTE')
+     OR NOT has_schema_privilege('authenticated', 'landee_internal', 'USAGE')
+     OR NOT has_function_privilege('authenticated',
+          'landee_internal.can_upload_property_image_v1()', 'EXECUTE')
      OR NOT EXISTS (
        SELECT 1 FROM pg_policies WHERE schemaname='storage'
          AND tablename='objects' AND policyname='Public access to property images'
