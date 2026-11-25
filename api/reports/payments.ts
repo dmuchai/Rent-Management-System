@@ -7,6 +7,9 @@ import { hasFeature } from '../../shared/subscription/index.js';
 const SUBSCRIPTIONS_ENABLED = process.env.ENABLE_SUBSCRIPTIONS === 'true';
 
 export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth: any) => {
+  if (auth.role !== 'landlord' && auth.role !== 'property_manager') {
+    return res.status(403).json({ message: 'Access denied' });
+  }
   const sql = createDbConnection();
 
   try {
@@ -18,7 +21,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth:
     }
 
     if (SUBSCRIPTIONS_ENABLED) {
-      const { planCode } = await getEffectiveSubscriptionAccess(auth.userId);
+      const { planCode } = await getEffectiveSubscriptionAccess(auth.contextOwnerId);
 
       if (!hasFeature(planCode, 'advanced_reports')) {
         return res.status(403).json({
@@ -35,7 +38,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth:
       INNER JOIN public.leases l ON l.id = p.lease_id
       INNER JOIN public.units u ON u.id = l.unit_id
       INNER JOIN public.properties pr ON pr.id = u.property_id
-      WHERE pr.owner_id = ${auth.userId}
+      WHERE pr.owner_id = ${auth.contextOwnerId}
         AND COALESCE(p.paid_date, p.created_at) BETWEEN ${startDate} AND ${endDate}
       ORDER BY COALESCE(p.paid_date, p.created_at) DESC
     `;
@@ -51,7 +54,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth:
           END
         ), 0)::float AS total_overdue
       FROM public.invoices i
-      WHERE i.landlord_id = ${auth.userId}
+      WHERE i.landlord_id = ${auth.contextOwnerId}
         AND i.invoice_type <> 'uat_validation'
         AND i.billing_period_start BETWEEN ${startDate} AND ${endDate}
     `, sql`
@@ -60,7 +63,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth:
       INNER JOIN public.leases l ON l.id = p.lease_id
       INNER JOIN public.units u ON u.id = l.unit_id
       INNER JOIN public.properties pr ON pr.id = u.property_id
-      WHERE pr.owner_id = ${auth.userId}
+      WHERE pr.owner_id = ${auth.contextOwnerId}
         AND p.status = 'completed'
         AND COALESCE(p.paid_date, p.created_at) BETWEEN ${startDate} AND ${endDate}
     `]);

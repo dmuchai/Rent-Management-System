@@ -2,7 +2,8 @@
   "version": 2,
   "git": {
     "deploymentEnabled": {
-      "codex/production-security-only": false
+      "codex/production-security-only": false,
+      "codex/production-manager-repair": false
     }
   },
   "buildCommand": "npm run build:vercel",

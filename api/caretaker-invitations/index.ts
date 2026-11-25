@@ -34,7 +34,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             unit_id as "unitId",
             created_at as "createdAt"
           FROM public.caretaker_invitations
-          WHERE landlord_id = ${auth.userId}
+          WHERE landlord_id = ${auth.contextOwnerId}
           ORDER BY created_at DESC
         `;
 
