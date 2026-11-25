@@ -15,7 +15,8 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
 
       let maintenanceRequests;
 
-      if (auth.role === 'landlord') {
+      if (auth.role === 'landlord' || auth.role === 'property_manager') {
+        const portfolioOwnerId = auth.contextOwnerId;
         // Get all maintenance requests for landlord's properties
         if (status) {
           maintenanceRequests = await sql`
@@ -28,7 +29,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
             INNER JOIN public.units u ON mr.unit_id = u.id
             INNER JOIN public.properties p ON u.property_id = p.id
             INNER JOIN public.tenants t ON mr.tenant_id = t.id
-            WHERE p.owner_id = ${auth.userId} AND mr.status = ${status}
+            WHERE p.owner_id = ${portfolioOwnerId} AND mr.status = ${status}
             ORDER BY 
               CASE mr.priority
                 WHEN 'urgent' THEN 1
@@ -50,7 +51,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
             INNER JOIN public.units u ON mr.unit_id = u.id
             INNER JOIN public.properties p ON u.property_id = p.id
             INNER JOIN public.tenants t ON mr.tenant_id = t.id
-            WHERE p.owner_id = ${auth.userId}
+            WHERE p.owner_id = ${portfolioOwnerId}
             ORDER BY 
               CASE mr.priority
                 WHEN 'urgent' THEN 1

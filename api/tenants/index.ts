@@ -73,6 +73,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
 
 async function handleListTenants(req: VercelRequest, res: VercelResponse, auth: any, sql: any) {
         const isCaretaker = auth.role === 'caretaker';
+        const isPropertyManager = auth.role === 'property_manager';
 
         const tenants = await sql`
         SELECT DISTINCT
@@ -108,6 +109,7 @@ async function handleListTenants(req: VercelRequest, res: VercelResponse, auth: 
         WHERE (
             t.landlord_id = ${auth.userId}
             OR p.owner_id = ${auth.userId}
+            OR (${isPropertyManager} AND t.landlord_id = ${auth.contextOwnerId})
             OR (
                 ${isCaretaker} AND EXISTS (
                     SELECT 1
@@ -128,6 +130,9 @@ async function handleListTenants(req: VercelRequest, res: VercelResponse, auth: 
 }
 
 async function handleCreateTenant(req: VercelRequest, res: VercelResponse, auth: any, sql: any) {
+        if (!['landlord', 'property_manager', 'caretaker'].includes(auth.role)) {
+            return res.status(403).json({ message: 'Access denied' });
+        }
         const isCaretaker = auth.role === 'caretaker';
 
         const caretakerTenantSchema = insertTenantSchema.extend({
@@ -157,7 +162,7 @@ async function handleCreateTenant(req: VercelRequest, res: VercelResponse, auth:
 
         const invitationToken = crypto.randomBytes(32).toString('hex');
 
-        let landlordId = auth.userId;
+        let landlordId = auth.contextOwnerId;
         let propertyName: string | undefined;
 
         if (isCaretaker) {
@@ -231,7 +236,7 @@ async function handleCreateTenant(req: VercelRequest, res: VercelResponse, auth:
     } catch (emailError) {
         console.error('Failed to send invitation email:', emailError);
         const sanitizedTenant = {
-            id: tenant.id, landlordId: auth.userId, userId: null,
+            id: tenant.id, landlordId, userId: null,
             firstName: tenant.first_name, lastName: tenant.last_name, email: tenant.email,
             phone: tenant.phone, emergencyContact: tenant.emergency_contact,
             invitationSentAt: tenant.invitation_sent_at, invitationAcceptedAt: tenant.invitation_accepted_at,
@@ -247,13 +252,14 @@ async function handleCreateTenant(req: VercelRequest, res: VercelResponse, auth:
 }
 
 async function handleDeleteTenant(req: VercelRequest, res: VercelResponse, auth: any, sql: any, tenantId: string) {
+    if (auth.role !== 'landlord' && auth.role !== 'property_manager') return res.status(403).json({ message: 'Access denied' });
     await sql.begin(async (tx: any) => {
         const [tenant] = await tx`
             SELECT DISTINCT t.id FROM public.tenants t
             LEFT JOIN public.leases l ON t.id = l.tenant_id
             LEFT JOIN public.units u ON l.unit_id = u.id
             LEFT JOIN public.properties p ON u.property_id = p.id
-            WHERE t.id = ${tenantId} AND (p.owner_id = ${auth.userId} OR t.landlord_id = ${auth.userId})
+            WHERE t.id = ${tenantId} AND t.landlord_id = ${auth.contextOwnerId}
         `;
         if (!tenant) throw new Error('TENANT_NOT_FOUND');
 
@@ -263,7 +269,7 @@ async function handleDeleteTenant(req: VercelRequest, res: VercelResponse, auth:
         const [activeLease] = await tx`SELECT id FROM public.leases WHERE tenant_id = ${tenantId} AND is_active = true LIMIT 1`;
         if (activeLease) throw new Error('ACTIVE_LEASE_EXISTS');
 
-        await tx`DELETE FROM public.tenants WHERE id = ${tenantId} AND landlord_id = ${auth.userId}`;
+        await tx`DELETE FROM public.tenants WHERE id = ${tenantId} AND landlord_id = ${auth.contextOwnerId}`;
     });
 
     return res.status(200).json({ message: 'Tenant deleted successfully', id: tenantId });
@@ -287,24 +293,30 @@ async function handleGetTenant(req: VercelRequest, res: VercelResponse, auth: an
            t.assigned_at as "assignedAt",
            t.assigned_by as "assignedBy"
         FROM public.tenants t
-        WHERE t.id = ${tenantId} AND (t.landlord_id = ${auth.userId} OR t.user_id = ${auth.userId})
+        WHERE t.id = ${tenantId} AND (t.landlord_id = ${auth.userId}
+          OR t.user_id = ${auth.userId}
+          OR (${auth.role === 'property_manager'} AND t.landlord_id = ${auth.contextOwnerId}))
      `;
     if (!tenant) return res.status(404).json({ message: 'Tenant not found' });
     return res.json(tenant);
 }
 
 async function handleUpdateTenant(req: VercelRequest, res: VercelResponse, auth: any, sql: any, tenantId: string) {
+    if (auth.role !== 'landlord' && auth.role !== 'property_manager') return res.status(403).json({ message: 'Access denied' });
     const tenantUpdateSchema = insertTenantSchema.partial();
     const tenantData = tenantUpdateSchema.parse(req.body);
 
     const [updated] = await sql`
         UPDATE public.tenants
         SET 
-           first_name = ${tenantData.firstName}, last_name = ${tenantData.lastName},
-           email = ${tenantData.email}, phone = ${tenantData.phone},
-           emergency_contact = ${tenantData.emergencyContact || null},
+           first_name = COALESCE(${tenantData.firstName ?? null}, first_name),
+           last_name = COALESCE(${tenantData.lastName ?? null}, last_name),
+           email = COALESCE(${tenantData.email ?? null}, email),
+           phone = COALESCE(${tenantData.phone ?? null}, phone),
+           emergency_contact = CASE WHEN ${tenantData.emergencyContact === undefined}
+             THEN emergency_contact ELSE ${tenantData.emergencyContact || null} END,
            updated_at = NOW()
-        WHERE id = ${tenantId} AND landlord_id = ${auth.userId}
+        WHERE id = ${tenantId} AND landlord_id = ${auth.contextOwnerId}
         RETURNING 
             id, landlord_id as "landlordId", user_id as "userId",
             first_name as "firstName", last_name as "lastName",
@@ -330,7 +342,7 @@ async function handleApproveTenant(req: VercelRequest, res: VercelResponse, auth
     `;
 
     if (!tenant) return res.status(404).json({ message: 'Tenant not found' });
-    if (tenant.landlord_id !== auth.userId) return res.status(403).json({ message: 'Unauthorized' });
+    if (tenant.landlord_id !== auth.contextOwnerId) return res.status(403).json({ message: 'Unauthorized' });
 
     const [updated] = await sql`
         UPDATE public.tenants
@@ -351,7 +363,7 @@ async function handleApproveTenant(req: VercelRequest, res: VercelResponse, auth
           assigned_by as "assignedBy", created_at as "createdAt", updated_at as "updatedAt"
     `;
 
-    const autoLease = await tryAutoCreateLeaseForTenant(sql, tenantId, auth.userId, auth.userId);
+    const autoLease = await tryAutoCreateLeaseForTenant(sql, tenantId, auth.contextOwnerId, auth.userId);
 
     return res.json({
         tenant: updated,
@@ -371,7 +383,7 @@ async function handleRejectTenant(req: VercelRequest, res: VercelResponse, auth:
     `;
 
     if (!tenant) return res.status(404).json({ message: 'Tenant not found' });
-    if (tenant.landlord_id !== auth.userId) return res.status(403).json({ message: 'Unauthorized' });
+    if (tenant.landlord_id !== auth.contextOwnerId) return res.status(403).json({ message: 'Unauthorized' });
 
     const [updated] = await sql`
         UPDATE public.tenants
@@ -415,7 +427,7 @@ async function handleAssignTenant(req: VercelRequest, res: VercelResponse, auth:
 
     const [tenant] = await sql`SELECT id, landlord_id FROM public.tenants WHERE id = ${tenantId}`;
     if (!tenant) return res.status(404).json({ message: 'Tenant not found' });
-    if (tenant.landlord_id !== auth.userId) return res.status(403).json({ message: 'Unauthorized' });
+    if (tenant.landlord_id !== auth.contextOwnerId) return res.status(403).json({ message: 'Unauthorized' });
 
     const [unit] = await sql`
         SELECT u.id, u.rent_amount, p.owner_id
@@ -425,7 +437,7 @@ async function handleAssignTenant(req: VercelRequest, res: VercelResponse, auth:
     `;
 
     if (!unit) return res.status(404).json({ message: 'Unit not found' });
-    if (unit.owner_id !== auth.userId) return res.status(403).json({ message: 'Unauthorized' });
+    if (unit.owner_id !== auth.contextOwnerId) return res.status(403).json({ message: 'Unauthorized' });
 
     const conflicts = await sql`
         SELECT id FROM public.leases
@@ -464,7 +476,7 @@ async function handleAssignTenant(req: VercelRequest, res: VercelResponse, auth:
           assigned_by as "assignedBy", created_at as "createdAt", updated_at as "updatedAt"
     `;
 
-    const autoLease = await tryAutoCreateLeaseForTenant(sql, tenantId, auth.userId, auth.userId);
+    const autoLease = await tryAutoCreateLeaseForTenant(sql, tenantId, auth.contextOwnerId, auth.userId);
 
     return res.json({
         tenant: updated,
@@ -514,7 +526,9 @@ async function tryAutoCreateLeaseForTenant(sql: any, tenantId: string, landlordI
         ) VALUES (
             ${tenantId}, ${tenant.assigned_unit_id}, ${tenant.assigned_start_date}, ${tenant.assigned_end_date},
             ${tenant.assigned_monthly_rent}, ${tenant.assigned_security_deposit || null},
-            'pending_tenant_signature', NOW(), ${landlordId}, ${actorId}, false
+            ${actorId === landlordId ? 'pending_tenant_signature' : 'pending_landlord_signature'},
+            ${actorId === landlordId ? new Date() : null},
+            ${actorId === landlordId ? landlordId : null}, ${actorId}, false
         ) RETURNING *
     `;
 

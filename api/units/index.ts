@@ -22,7 +22,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
 
       if (properties.length === 0) {
         return res.status(404).json({ message: 'Property not found' });
-      } else if (properties[0].owner_id !== auth.userId) {
+      } else if (properties[0].owner_id !== (auth.role === 'property_manager' ? auth.contextOwnerId : auth.userId)) {
         return res.status(403).json({ message: 'Access denied' });
       } else {
         const propertyUnits = await sql`
@@ -51,7 +51,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
         SELECT u.*
         FROM public.units u
         INNER JOIN public.properties p ON u.property_id = p.id
-        WHERE p.owner_id = ${auth.userId}
+        WHERE p.owner_id = ${auth.role === 'property_manager' ? auth.contextOwnerId : auth.userId}
         ORDER BY u.archived_at NULLS FIRST, u.created_at DESC
       `;
       // Transform to camelCase for frontend
@@ -70,6 +70,9 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
       }));
       return res.status(200).json(transformedUnits);
     } else if (req.method === 'POST') {
+      if (!['landlord', 'property_manager', 'caretaker'].includes(auth.role)) {
+        return res.status(403).json({ message: 'Access denied' });
+      }
       const unitData = insertUnitSchema.parse(req.body);
       const portfolioOwnerId = auth.contextOwnerId;
 
@@ -143,6 +146,9 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
       };
       return res.status(201).json(transformedUnit);
     } else if (req.method === 'PUT') {
+      if (auth.role !== 'landlord' && auth.role !== 'property_manager') {
+        return res.status(403).json({ message: 'Access denied' });
+      }
       const unitUpdateSchema = z.object({
         id: z.string().min(1, 'Unit ID is required'),
         propertyId: z.string().min(1, 'Property is required'),
@@ -168,7 +174,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
         return res.status(404).json({ message: 'Unit not found' });
       }
 
-      if (existingUnits[0].owner_id !== auth.userId) {
+      if (existingUnits[0].owner_id !== auth.contextOwnerId) {
         return res.status(403).json({ message: 'Access denied' });
       }
 
@@ -179,7 +185,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
 
       if (properties.length === 0) {
         return res.status(404).json({ message: 'Property not found' });
-      } else if (properties[0].owner_id !== auth.userId) {
+      } else if (properties[0].owner_id !== auth.contextOwnerId) {
         return res.status(403).json({ message: 'Access denied' });
       }
 

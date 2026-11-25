@@ -43,7 +43,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
         SELECT a.*, u.first_name, u.last_name, u.email
         FROM public.caretaker_assignments a
         LEFT JOIN public.users u ON u.id = a.caretaker_id
-        WHERE a.landlord_id = ${auth.userId}
+        WHERE a.landlord_id = ${auth.contextOwnerId}
         ORDER BY a.created_at DESC
       `;
 

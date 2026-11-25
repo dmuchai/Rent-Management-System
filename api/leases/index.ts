@@ -65,6 +65,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
 
 async function handleListLeases(req: VercelRequest, res: VercelResponse, auth: any, sql: any) {
         const isCaretaker = auth.role === 'caretaker';
+        const isPropertyManager = auth.role === 'property_manager';
 
         const leases = await sql`
     SELECT 
@@ -78,6 +79,7 @@ async function handleListLeases(req: VercelRequest, res: VercelResponse, auth: a
     INNER JOIN public.properties p ON u.property_id = p.id
         WHERE (
             p.owner_id = ${auth.userId}
+            OR (${isPropertyManager} AND p.owner_id = ${auth.contextOwnerId})
             OR t.user_id = ${auth.userId}
             OR (${isCaretaker} AND EXISTS (
                 SELECT 1
@@ -161,9 +163,10 @@ async function handleCreateLease(req: VercelRequest, res: VercelResponse, auth: 
     }
 
     const isCaretaker = auth.role === 'caretaker';
-    const status = isCaretaker ? 'pending_landlord_signature' : 'pending_tenant_signature';
-    const landlordSignedAt = isCaretaker ? null : new Date();
-    const landlordSignedBy = isCaretaker ? null : auth.userId;
+    const actorIsLandlord = auth.role === 'landlord';
+    const status = actorIsLandlord ? 'pending_tenant_signature' : 'pending_landlord_signature';
+    const landlordSignedAt = actorIsLandlord ? new Date() : null;
+    const landlordSignedBy = actorIsLandlord ? auth.userId : null;
 
     const result = await sql.begin(async (tx: any) => {
       const [unit] = await tx`SELECT u.id, u.property_id, p.owner_id FROM public.units u
@@ -204,6 +207,9 @@ async function handleCreateLease(req: VercelRequest, res: VercelResponse, auth: 
 }
 
 async function handleDeleteLease(req: VercelRequest, res: VercelResponse, auth: any, sql: any, leaseId: string) {
+    if (auth.role !== 'landlord' && auth.role !== 'property_manager') {
+        return res.status(403).json({ message: 'Access denied' });
+    }
     let unitId: string = '';
     // Transaction for delete safely
     await sql.begin(async (tx: any) => {
@@ -211,7 +217,7 @@ async function handleDeleteLease(req: VercelRequest, res: VercelResponse, auth: 
             SELECT l.id, l.unit_id FROM public.leases l
             JOIN public.units u ON l.unit_id = u.id
             JOIN public.properties p ON u.property_id = p.id
-            WHERE l.id = ${leaseId} AND p.owner_id = ${auth.userId}
+            WHERE l.id = ${leaseId} AND p.owner_id = ${auth.contextOwnerId}
             FOR UPDATE
         `;
         if (!lease) throw new Error('LEASE_NOT_FOUND');
@@ -320,7 +326,8 @@ async function handleGetLease(req: VercelRequest, res: VercelResponse, auth: any
     if (!lease) return res.status(404).json({ message: 'Lease not found' });
 
     // Check ownership or tenant ownership
-    if (lease.owner_id !== auth.userId) {
+    if (lease.owner_id !== auth.userId
+        && !(auth.role === 'property_manager' && lease.owner_id === auth.contextOwnerId)) {
         // Check if it's the tenant's lease
         const [tenantRef] = await sql`SELECT user_id FROM public.tenants WHERE id = ${lease.tenant_id}`;
         if (!tenantRef || tenantRef.user_id !== auth.userId) {
