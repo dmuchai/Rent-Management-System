@@ -119,7 +119,10 @@ export function useAuth() {
       console.log('[useAuth] User data received:', JSON.stringify({ id: userData.id, role: userData.role }));
       return userData;
     },
-    retry: 1, // Retry once if API call fails
+    // A trusted-context denial is an authorization decision, not a transient
+    // network failure. Keep one retry for other temporary failures.
+    retry: (failureCount, queryError) => failureCount < 1
+      && !(queryError instanceof Error && queryError.message === 'No trusted account context is available'),
     retryDelay: 500, // Wait 500ms before retry
   });
 

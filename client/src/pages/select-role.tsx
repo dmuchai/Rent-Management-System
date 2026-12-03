@@ -8,10 +8,15 @@ import { Building2, Home, Users } from "lucide-react";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useQueryClient } from "@tanstack/react-query";
 import { AUTH_QUERY_KEYS } from "@/lib/auth-keys";
+import type { User } from "@shared/schema";
 
-import { useAuth } from "@/hooks/useAuth";
+type SelectRoleProps = {
+  user: User | undefined;
+  authLoading: boolean;
+  authError: Error | null;
+};
 
-export default function SelectRole() {
+export default function SelectRole({ user, authLoading, authError }: SelectRoleProps) {
   usePageTitle('Select Your Role');
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -19,8 +24,6 @@ export default function SelectRole() {
   const [isLoading, setIsLoading] = useState(false);
   const [selectedRole, setSelectedRole] = useState<string>("");
 
-  // Get auth state to check if we can even reach the server
-  const { user, isLoading: authLoading } = useAuth();
   const [isRetrying, setIsRetrying] = useState(false);
 
   const getErrorMessage = (error: unknown, fallback: string) => {
@@ -51,6 +54,8 @@ export default function SelectRole() {
   // However, on mobile, if the API is unreachable, user might be undefined but error is swallowed.
   // We need to show a connection error in that case.
   const showConnectionError = !authLoading && user === undefined;
+  const trustedContextDenied = authError instanceof Error
+    && authError.message === 'No trusted account context is available';
 
   const roles = [
     {
@@ -188,9 +193,13 @@ export default function SelectRole() {
             {showConnectionError && (
               <div className="mb-6 p-4 bg-destructive/10 text-destructive rounded-lg border border-destructive/20">
                 <div className="flex flex-col items-center text-center gap-2">
-                  <h4 className="font-semibold">Connection Error</h4>
+                  <h4 className="font-semibold">
+                    {trustedContextDenied ? 'Account access unavailable' : 'Connection Error'}
+                  </h4>
                   <p className="text-sm">
-                    We couldn't load your profile. This usually means the app cannot connect to the server.
+                    {trustedContextDenied
+                      ? 'We could not verify an active account assignment. If you are joining a portfolio, ask the landlord to check your access. If you are creating a new account, select a role below.'
+                      : 'We could not load your profile. Check your connection and try again.'}
                   </p>
                   <Button
                     variant="outline"
