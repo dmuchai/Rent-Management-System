@@ -58,7 +58,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
           INNER JOIN public.tenants t ON l.tenant_id = t.id
           INNER JOIN public.units u ON l.unit_id = u.id
           INNER JOIN public.properties p ON u.property_id = p.id
-          WHERE p.owner_id = ${auth.role === 'property_manager' ? auth.contextOwnerId : auth.userId}
+          WHERE p.owner_id = ${auth.userId}
           ${status ? sql`AND pm.status = ${status}` : sql``}
           ${leaseId ? sql`AND pm.lease_id = ${leaseId}` : sql``}
           ${tenantId ? sql`AND l.tenant_id = ${tenantId}` : sql``}

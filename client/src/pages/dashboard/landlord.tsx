@@ -859,7 +859,7 @@ export default function LandlordDashboard() {
                     <i className="fas fa-user-plus mr-2"></i>
                     Add Tenant
                   </Button>
-                  {user?.role === 'landlord' && <Button
+                  <Button
                     variant="outline"
                     onClick={() => {
                       setActiveSection("payments");
@@ -868,7 +868,7 @@ export default function LandlordDashboard() {
                   >
                     <i className="fas fa-receipt mr-2"></i>
                     Record Payment
-                  </Button>}
+                  </Button>
                 </div>
               </div>
 
@@ -1750,7 +1750,6 @@ export default function LandlordDashboard() {
         return (
           <div className="space-y-6">
             <div className="grid gap-6 lg:grid-cols-3">
-              {user?.role === 'landlord' && <>
               <Card className="lg:col-span-2">
                 <CardHeader>
                   <CardTitle>Invite Caretaker</CardTitle>
@@ -1909,7 +1908,6 @@ export default function LandlordDashboard() {
                   </form>
                 </CardContent>
               </Card>
-              </>}
 
               <Card className="lg:col-span-3">
                 <CardHeader>
@@ -2005,7 +2003,7 @@ export default function LandlordDashboard() {
                                   </Badge>
                                 </td>
                                 <td className="py-3">
-                                  {user?.role === 'landlord' && <div className="flex items-center gap-2">
+                                  <div className="flex items-center gap-2">
                                     <Button
                                       size="sm"
                                       variant="outline"
@@ -2028,7 +2026,7 @@ export default function LandlordDashboard() {
                                     >
                                       Remove
                                     </Button>
-                                  </div>}
+                                  </div>
                                 </td>
                               </tr>
                             );
@@ -2069,7 +2067,7 @@ export default function LandlordDashboard() {
                       </div>
                       <div className="flex items-center gap-2">
                         {renderStatusBadge(invitation.status)}
-                        {user?.role === 'landlord' && (invitation.status === "pending" || invitation.status === "invited") && (
+                        {(invitation.status === "pending" || invitation.status === "invited") && (
                           <Button
                             variant="outline"
                             size="sm"
@@ -2185,7 +2183,7 @@ export default function LandlordDashboard() {
                   {request.status || "pending"}
                 </Badge>
               </div>
-              {user?.role === 'landlord' && <div className="mt-3 flex flex-wrap gap-2">
+              <div className="mt-3 flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={handleAssign}>
                   Assign
                 </Button>
@@ -2195,7 +2193,7 @@ export default function LandlordDashboard() {
                 <Button size="sm" onClick={handleClose} disabled={isCompleted}>
                   Close
                 </Button>
-              </div>}
+              </div>
             </div>
           );
         };
@@ -2386,12 +2384,12 @@ export default function LandlordDashboard() {
                       All time
                     </Button>
                   </div>
-                  {user?.role === 'landlord' && <Button
+                  <Button
                     onClick={() => setIsPaymentFormOpen(true)}
                     data-testid="button-recordpayment"
                   >
                     <i className="fas fa-plus mr-2"></i>Record Payment
-                  </Button>}
+                  </Button>
                   <Button variant="outline" onClick={() => setActiveSection("reports")}>
                     <i className="fas fa-file-export mr-2"></i>Export
                   </Button>
@@ -3225,7 +3223,7 @@ export default function LandlordDashboard() {
       </Dialog>
 
       {/* Record Payment Modal */}
-      <Dialog open={user?.role === 'landlord' && isPaymentFormOpen} onOpenChange={setIsPaymentFormOpen}>
+      <Dialog open={isPaymentFormOpen} onOpenChange={setIsPaymentFormOpen}>
         <DialogContent className="w-[calc(100%_-_2rem)] max-w-2xl max-h-[92dvh] overflow-hidden p-0">
           <form
             onSubmit={(e) => {

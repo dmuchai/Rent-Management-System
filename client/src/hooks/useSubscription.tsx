@@ -104,10 +104,9 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   const [offerings, setOfferings] = useState<SubscriptionOfferingSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const canViewPortfolioPlan = user?.role === 'landlord' || user?.role === 'property_manager';
-  const canPurchase = user?.role === 'landlord';
-  const nativePurchasesAvailable = serviceRef.current.isAvailable() && canPurchase;
-  const { data: account, isLoading } = useSubscriptionApiSnapshot(Boolean(user?.id && canViewPortfolioPlan));
+  const isBillingOwner = user?.role === 'landlord' || user?.role === 'property_manager';
+  const nativePurchasesAvailable = serviceRef.current.isAvailable() && isBillingOwner;
+  const { data: account, isLoading } = useSubscriptionApiSnapshot(Boolean(user?.id && isBillingOwner));
   const enabled = Boolean(account?.enabled);
 
   const refreshSubscription = async () => {
@@ -206,7 +205,6 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   }, [nativePurchasesAvailable]);
 
   const purchasePackage = async (subscriptionPackage: SubscriptionPackageSummary) => {
-    if (!canPurchase) throw new Error('Only the landlord can change the portfolio subscription');
     setIsPurchasing(true);
     setError(null);
     trackEvent('purchase_started', {
@@ -252,7 +250,6 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   };
 
   const restorePurchases = async () => {
-    if (!canPurchase) throw new Error('Only the landlord can restore portfolio purchases');
     setIsRestoring(true);
     setError(null);
     trackEvent('restore_started');
@@ -271,7 +268,6 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   };
 
   const manageSubscription = async () => {
-    if (!canPurchase) throw new Error('Only the landlord can manage the portfolio subscription');
     trackEvent('manage_subscription_opened');
     await serviceRef.current.openManageSubscriptions(account?.billingAccount?.productId || customerInfo?.activeProductId || null);
   };

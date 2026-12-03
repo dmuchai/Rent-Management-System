@@ -14,7 +14,6 @@ const updatePropertySchema = insertPropertySchema.omit({ ownerId: true });
 
 export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth) => {
   const sql = createDbConnection();
-  const portfolioOwnerId = auth.contextOwnerId;
 
   try {
     const { id } = req.query;
@@ -22,9 +21,6 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
     // Handle specific property by ID
     if (id && typeof id === 'string') {
       if (req.method === 'GET') {
-        if (auth.role !== 'landlord' && auth.role !== 'property_manager') {
-          return res.status(403).json({ message: 'Access denied' });
-        }
         // Get property with units
         const propertyResult = await sql`
           SELECT p.*, 
@@ -49,7 +45,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
           return res.status(404).json({ message: 'Property not found' });
         }
         
-        if (propertyResult[0].owner_id !== auth.contextOwnerId) {
+        if (propertyResult[0].owner_id !== auth.userId) {
           return res.status(403).json({ message: 'Access denied' });
         }
 
@@ -68,14 +64,13 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
           units: propertyResult[0].units || []
         });
       } else if (req.method === 'PATCH') {
-        if (auth.role !== 'landlord' && auth.role !== 'property_manager') return res.status(403).json({ message: 'Access denied' });
         const [existingProperty] = await sql`SELECT * FROM public.properties WHERE id = ${id}`;
         if (!existingProperty) return res.status(404).json({ message: 'Property not found' });
-        if (existingProperty.owner_id !== portfolioOwnerId) return res.status(403).json({ message: 'Access denied' });
+        if (existingProperty.owner_id !== auth.userId) return res.status(403).json({ message: 'Access denied' });
         if (existingProperty.archived_at === null) return res.status(400).json({ message: 'Property is already active' });
 
-        const { planCode } = await getEffectiveSubscriptionAccess(portfolioOwnerId);
-        const [usage] = await sql`SELECT COUNT(*)::int AS count FROM public.properties WHERE owner_id = ${portfolioOwnerId} AND archived_at IS NULL`;
+        const { planCode } = await getEffectiveSubscriptionAccess(auth.userId);
+        const [usage] = await sql`SELECT COUNT(*)::int AS count FROM public.properties WHERE owner_id = ${auth.userId} AND archived_at IS NULL`;
         const activeProperties = Number(usage?.count || 0);
         if (!canAddProperty(planCode, activeProperties)) {
           return res.status(409).json(createPlanLimitError(planCode, 'active_properties', activeProperties));
@@ -83,7 +78,6 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
         const [restored] = await sql`UPDATE public.properties SET archived_at = NULL, updated_at = NOW() WHERE id = ${id} RETURNING *`;
         return res.status(200).json({ message: 'Property restored successfully', id: restored.id, archivedAt: restored.archived_at });
       } else if (req.method === 'PUT') {
-        if (auth.role !== 'landlord' && auth.role !== 'property_manager') return res.status(403).json({ message: 'Access denied' });
         // Update property
         const existingProperty = await sql`
           SELECT * FROM public.properties WHERE id = ${id}
@@ -93,7 +87,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
           return res.status(404).json({ message: 'Property not found' });
         }
         
-        if (existingProperty[0].owner_id !== portfolioOwnerId) {
+        if (existingProperty[0].owner_id !== auth.userId) {
           return res.status(403).json({ message: 'Access denied' });
         }
 
@@ -134,7 +128,6 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
           updatedAt: updatedProperty.updated_at
         });
       } else if (req.method === 'DELETE') {
-        if (auth.role !== 'landlord' && auth.role !== 'property_manager') return res.status(403).json({ message: 'Access denied' });
         // Delete property
         const existingProperty = await sql`
           SELECT * FROM public.properties WHERE id = ${id}
@@ -144,7 +137,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
           return res.status(404).json({ message: 'Property not found' });
         }
         
-        if (existingProperty[0].owner_id !== portfolioOwnerId) {
+        if (existingProperty[0].owner_id !== auth.userId) {
           return res.status(403).json({ message: 'Access denied' });
         }
 
@@ -161,13 +154,10 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
 
     // Handle /api/properties - list all or create new
     if (req.method === 'GET') {
-        if (auth.role !== 'landlord' && auth.role !== 'property_manager') {
-          return res.status(403).json({ message: 'Access denied' });
-        }
         // Use raw SQL to get properties
         const userProperties = await sql`
           SELECT * FROM public.properties 
-          WHERE owner_id = ${auth.contextOwnerId}
+          WHERE owner_id = ${auth.userId}
           ORDER BY archived_at NULLS FIRST, created_at DESC
         `;
 
@@ -188,14 +178,15 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
 
         return res.status(200).json(transformedProperties);
       } else if (req.method === 'POST') {
-        if (auth.role !== 'landlord' && auth.role !== 'property_manager') return res.status(403).json({ message: 'Access denied' });
+        console.log('Request body:', JSON.stringify(req.body, null, 2));
+        console.log('Auth userId:', auth.userId);
 
-        const { planCode } = await getEffectiveSubscriptionAccess(portfolioOwnerId);
+        const { planCode } = await getEffectiveSubscriptionAccess(auth.userId);
 
         const propertyCountResult = await sql`
           SELECT COUNT(*)::int AS count
           FROM public.properties
-          WHERE owner_id = ${portfolioOwnerId}
+          WHERE owner_id = ${auth.userId}
             AND archived_at IS NULL
         `;
 
@@ -225,7 +216,7 @@ export default requireAuth(async (req: VercelRequest, res: VercelResponse, auth)
             0,
             ${description || null},
             ${imageUrl || null},
-            ${portfolioOwnerId},
+            ${auth.userId},
             NOW(),
             NOW()
           )
