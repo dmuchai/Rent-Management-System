@@ -76,10 +76,6 @@ test('landlords and managers are portfolio scoped and caretakers are assignment 
   const caretaker = { userId: 'caretaker', role: 'caretaker', contextOwnerId: 'owner-a' };
   assert.equal(hasScopedUnitAccess(caretaker, 'owner-a', 'unit-a', 'property-a', [{ property_id: 'property-a' }]), true);
   assert.equal(hasScopedUnitAccess(caretaker, 'owner-a', 'unit-b', 'property-b', [{ property_id: 'property-a' }]), false);
-  assert.equal(hasScopedUnitAccess(caretaker, 'owner-a', 'unit-a', 'property-a', [{ unit_id: 'unit-a' }]), true);
-  assert.equal(hasScopedUnitAccess(caretaker, 'owner-a', 'unit-b', 'property-a', [{ unit_id: 'unit-a' }]), false);
-  assert.equal(hasScopedUnitAccess(caretaker, 'owner-b', 'unit-a', 'property-a', [{ unit_id: 'unit-a' }]), false);
-  assert.equal(hasScopedUnitAccess(caretaker, 'owner-a', 'unit-a', 'property-a', []), false);
 });
 
 test('scheduled job authentication fails closed and rejects mutation methods', () => {

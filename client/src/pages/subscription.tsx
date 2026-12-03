@@ -6,7 +6,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/hooks/use-toast';
 import { useSubscription } from '@/hooks/useSubscription';
-import { useAuth } from '@/hooks/useAuth';
 import { trackEvent } from '@/lib/analytics';
 import { getPlanConfig, type PlanCode } from '../../../shared/subscription/index.js';
 import type { SubscriptionPackageSummary } from '@/lib/revenuecat';
@@ -37,8 +36,6 @@ function getPlanCycleLabel(billingPeriod: 'monthly' | 'annual' | 'unknown'): str
 
 export function SubscriptionContent({ embedded = false }: { embedded?: boolean }) {
   const { toast } = useToast();
-  const { user } = useAuth();
-  const canPurchase = user?.role === 'landlord';
   const [, setLocation] = useLocation();
   const { enabled, isLoading, isPurchasing, isRestoring, account, offerings, purchasePackage, restorePurchases, manageSubscription, refreshSubscription, error } = useSubscription();
   const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
@@ -203,23 +200,19 @@ export function SubscriptionContent({ embedded = false }: { embedded?: boolean }
         <div className="flex flex-col gap-4 rounded-3xl border bg-card p-6 shadow-sm md:flex-row md:items-center md:justify-between">
           <div>
             <p className="text-sm uppercase tracking-[0.2em] text-muted-foreground">Subscription</p>
-            <h1 className="mt-2 text-3xl font-semibold">
-              {canPurchase ? 'Choose the plan for this portfolio' : 'Portfolio plan and allowance'}
-            </h1>
+            <h1 className="mt-2 text-3xl font-semibold">Choose the plan for this portfolio</h1>
             <p className="mt-2 max-w-2xl text-muted-foreground">
-              {canPurchase
-                ? 'All plans include every feature, unlimited properties and unlimited management users. Choose by unit capacity. Prices come directly from Google Play. Starter is KES 1,000/month for up to 10 units, with a 30-day trial for eligible new subscribers. Trials renew automatically unless cancelled before the renewal date.'
-                : 'The landlord controls billing for this portfolio. Your management access follows its current plan and allowance.'}
+              All plans include every feature, unlimited properties and unlimited management users. Choose by unit capacity. Prices come directly from Google Play. Starter is KES 1,000/month for up to 10 units, with a 30-day trial for eligible new subscribers. Trials renew automatically unless cancelled before the renewal date.
             </p>
           </div>
-          {canPurchase && <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={handleRestore} disabled={isRestoring}>
               {isRestoring ? 'Restoring...' : 'Restore purchases'}
             </Button>
             <Button variant="secondary" onClick={handleManageSubscription}>
               Manage subscription
             </Button>
-          </div>}
+          </div>
         </div>
       )}
 
@@ -341,7 +334,7 @@ export function SubscriptionContent({ embedded = false }: { embedded?: boolean }
         </Card>
       </div>
 
-      {canPurchase && annualNote && (
+      {annualNote && (
         <div className="rounded-2xl border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
           Annual packages typically save money versus paying monthly across 12 months.
         </div>
@@ -389,13 +382,13 @@ export function SubscriptionContent({ embedded = false }: { embedded?: boolean }
                         <p className="text-sm font-medium">{getPlanCycleLabel(monthly.billingPeriod)}</p>
                         <p className="text-xs text-muted-foreground">{formatMoney(monthly.priceString)}</p>
                       </div>
-                      {canPurchase && <Button
+                      <Button
                         size="sm"
                         onClick={() => void handlePurchase(monthly)}
                         disabled={isPurchasing || (hasCurrentPlan && !planIsLower)}
                       >
                         {hasCurrentPlan && !planIsLower ? 'Active' : monthly.trialDays ? `Start ${monthly.trialDays}-day trial` : planIsLower ? 'Downgrade at renewal' : 'Choose'}
-                      </Button>}
+                      </Button>
                     </div>
                     {monthly.trialDays && (
                       <p className="mt-3 text-xs text-muted-foreground">
@@ -412,14 +405,14 @@ export function SubscriptionContent({ embedded = false }: { embedded?: boolean }
                         <p className="text-sm font-medium">{getPlanCycleLabel(annual.billingPeriod)}</p>
                         <p className="text-xs text-muted-foreground">{formatMoney(annual.priceString)}</p>
                       </div>
-                      {canPurchase && <Button
+                      <Button
                         size="sm"
                         variant="secondary"
                         onClick={() => void handlePurchase(annual)}
                         disabled={isPurchasing || (hasCurrentPlan && !planIsLower)}
                       >
                         {hasCurrentPlan && !planIsLower ? 'Active' : 'Choose'}
-                      </Button>}
+                      </Button>
                     </div>
                     {annualSavings !== null && (
                       <p className="mt-3 text-xs text-emerald-600">Save about {annualSavings}% compared to monthly billing.</p>
@@ -448,12 +441,12 @@ export function SubscriptionContent({ embedded = false }: { embedded?: boolean }
       {!embedded && (
         <div className="flex flex-wrap gap-3">
           <Button variant="outline" onClick={() => void handleDataExport()}>Export my data</Button>
-          {canPurchase && <Button variant="outline" onClick={handleRestore} disabled={isRestoring}>
+          <Button variant="outline" onClick={handleRestore} disabled={isRestoring}>
             {isRestoring ? 'Restoring...' : 'Restore purchases'}
-          </Button>}
-          {canPurchase && <Button variant="secondary" onClick={handleManageSubscription}>
+          </Button>
+          <Button variant="secondary" onClick={handleManageSubscription}>
             Manage subscription
-          </Button>}
+          </Button>
           <Button variant="ghost" onClick={() => setLocation('/dashboard')}>
             Back to dashboard
           </Button>
